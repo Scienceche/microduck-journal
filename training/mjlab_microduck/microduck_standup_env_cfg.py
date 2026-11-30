@@ -19,6 +19,8 @@ the ground_state_mix recovery curriculum has finished ramping.
 """
 
 import math
+import os
+from pathlib import Path
 from copy import deepcopy
 
 # Symmetry
@@ -740,6 +742,25 @@ def make_microduck_standup_env_cfg(
             "standing_back_vel_prob":    0.5,
         },
     )
+    # 2026-12-01 run16 卡头微调: 若指了录制状态池, 把真实卡头状态混入初始分布。
+    # 挂在 set_ground_state 之后(事件按 dict 顺序执行, 本事件只覆写采样子集)。
+    # 不设 MICRODUCK_STUCK_STATES 时这段完全不生效, 正常训练零影响。
+    _stuck_states = os.environ.get("MICRODUCK_STUCK_STATES", "")
+    if _stuck_states and Path(_stuck_states).is_file():
+        cfg.events["set_recorded_state"] = EventTermCfg(
+            func=microduck_mdp.set_recorded_state,
+            mode="reset",
+            params={
+                "states_file": _stuck_states,
+                "prob": float(os.environ.get("MICRODUCK_STUCK_PROB", "0.30")),
+                "z_min": 0.08,
+                "z_max": 0.14,          # 半躬撑地带(与桥式桶同思路: 出生自沉降)
+                "joint_noise_std": 0.03,
+            },
+        )
+        print("[mdp] run16: set_recorded_state active, pool=%s prob=%s" % (
+            _stuck_states, os.environ.get("MICRODUCK_STUCK_PROB", "0.30")))
+
 
     if ENABLE_VELOCITY_PUSHES:
         interval = (0.5, 1.0) if play else VELOCITY_PUSH_INTERVAL_S

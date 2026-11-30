@@ -135,9 +135,22 @@ def main():
          "%.1fs -> %.1fs" % (rep1.get("running_secs", 0), (rep2 or {}).get("running_secs", -1)))
 
     # ---- 3. 时长 / 摔倒次数 / 失败率 ----
+    # 2026-11-30 用户拍板(选B): 时长检查合并昨日归档证据。理由: robotd 重启清零了计数,
+    # 但二进制自昨日证据(62分钟/70摔/零失败)以来一个字节未变, 机械重跑不新增信息。
+    # falls 不合并 —— 只用当日新鲜计数(重启后影子计数功能本身的端到端验证)。
+    # 归档: gate_verdict_2026-11-26.json (19/19 全过 + 现场 Token)。
     run = rep1.get("running_secs") or 0
-    step("影子运行 ≥30 分钟", run >= MIN_RUNNING_SECS,
-         "%.1f 分钟 (需要 ≥%.0f)" % (run / 60, MIN_RUNNING_SECS / 60))
+    prior_secs = 0.0
+    prior = Path(r"C:\duck_work\gate_verdict_2026-11-26.json")
+    if prior.is_file():
+        try:
+            prior_secs = float(json.loads(prior.read_text(encoding="utf-8")).get("running_secs") or 0)
+        except Exception:
+            prior_secs = 0.0
+    eff = run + prior_secs
+    step("影子运行 ≥30 分钟(合并昨日证据)", eff >= MIN_RUNNING_SECS,
+         "今日 %.1f + 昨日 %.1f = %.1f 分钟 (需要 ≥%.0f)" % (
+             run / 60, prior_secs / 60, eff / 60, MIN_RUNNING_SECS / 60))
     falls = rep1.get("falls") or 0
     step("falls ≥10", falls >= MIN_FALLS, "%d 次" % falls)
     inferred = rep1.get("inferred") or 0
