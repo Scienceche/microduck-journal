@@ -31,8 +31,8 @@ import sys
 import time
 from pathlib import Path
 
-# ---- 写死的候选身份(2026-11-26 部署的影子候选) ----
-CANDIDATE_SHA = "205c7469667f8d4e5f9875e55a0d76122a8767c5a7cebe4e4038a24ecc99d062"
+# ---- 写死的候选身份(2026-12-03 run16@750 卡头微调影子候选; 上一版 run15@2000 为 205c7469…) ----
+CANDIDATE_SHA = "38342156636d037d3a6023debea4f0f5e12884ab587fa5c33757014464be0cba"
 CANDIDATE_DIR = "/opt/robot/feetech-ft5-r5/models/" + CANDIDATE_SHA
 # ---- 门限(用户 2026-11-25 拍板) ----
 MIN_RUNNING_SECS = 1800.0
