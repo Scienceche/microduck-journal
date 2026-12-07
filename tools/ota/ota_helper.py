@@ -176,13 +176,23 @@ def cmd_activate(a):
         if k != a.slot and (old_cfg.get("policy") or {}).get(k) != pol2.get(k):
             fail("意外改动其他槽位 %s" % k, backup=str(bak))
 
-    # 4) 原子落盘: tmp(pid 唯一名) → os.replace
+    # 4) 原子落盘: tmp(pid 唯一名) → fsync → os.replace → 目录 fsync
+    #    (2026-12-07 补 fsync: rename 前不 fsync 的 tmp 在掉电时可能留下 0xFF 擦除态,
+    #     见 robotd.toml 三次擦白事故)
     tmp = TOML_PATH.with_name(".robotd.toml.ota-tmp-p%d" % os.getpid())
-    tmp.write_text(new_text, encoding="utf-8")
+    with open(tmp, "wb") as f:
+        f.write(new_text.encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
     # 再验一次落盘文件
     if tomllib.loads(tmp.read_text(encoding="utf-8"))["policy"][a.slot] != new_path:
         fail("tmp 文件校验失败", backup=str(bak))
     os.replace(tmp, TOML_PATH)
+    _dfd = os.open(str(TOML_PATH.parent), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(_dfd)
+    finally:
+        os.close(_dfd)
     if tomllib.load(open(TOML_PATH, "rb"))["policy"][a.slot] != new_path:
         fail("落盘后校验失败", backup=str(bak))
 
@@ -206,6 +216,11 @@ def cmd_rollback(a):
         fail("备份缺槽位 %s — 拒绝恢复(防把槽位丢光)" % missing)
     tmp = TOML_PATH.with_name(".robotd.toml.ota-rollback-p%d" % os.getpid())
     shutil.copy2(bak, tmp)
+    _fd = os.open(tmp, os.O_RDONLY)
+    try:
+        os.fsync(_fd)   # 无 fsync 的 rename 在掉电时可能留 0xFF 擦除态(2026-12-07)
+    finally:
+        os.close(_fd)
     os.replace(tmp, TOML_PATH)
     if sha256_file(TOML_PATH) != sha256_file(bak):
         fail("回退后哈希与备份不一致")

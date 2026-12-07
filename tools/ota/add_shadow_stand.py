@@ -72,7 +72,10 @@ assert expected.count(b"shadow_stand") == 1
 
 # ---- 4. 写临时文件并逐字节比对 ----
 NEW = TOML + ".new"
-open(NEW, "wb").write(expected)
+with open(NEW, "wb") as f:
+    f.write(expected)
+    f.flush()
+    os.fsync(f.fileno())   # rename 前不 fsync 在掉电时可能留 0xFF 擦除态(2026-12-07)
 back = open(NEW, "rb").read()
 assert back == expected, "临时文件写坏(逐字节不等), 中止; 原文件未动"
 assert len(back) == len(orig_bytes) + len(NEW_LINE.encode("utf-8")) + 1, (
@@ -85,6 +88,11 @@ shutil.copy2(TOML, BAK)
 bak_sha = hashlib.sha256(open(BAK, "rb").read()).hexdigest()
 assert bak_sha == orig_sha, "备份与原文件哈希不一致, 中止"
 os.replace(NEW, TOML)
+_dfd = os.open(os.path.dirname(TOML), os.O_RDONLY | os.O_DIRECTORY)
+try:
+    os.fsync(_dfd)   # 目录项也要落盘, rename 才真正抗掉电(2026-12-07)
+finally:
+    os.close(_dfd)
 final_bytes = open(TOML, "rb").read()
 final_sha = hashlib.sha256(final_bytes).hexdigest()
 assert final_bytes == expected, "替换后读回与期望内容不等! 备份在 " + BAK
