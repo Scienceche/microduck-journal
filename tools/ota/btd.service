@@ -1,0 +1,41 @@
+# btd — the BLE front door onto the robot API.
+# 2026-12-11 复刻机部署版: 基于 kissqy-firmware/btd/systemd/btd.service 原版,
+# 仅改 ExecStart 路径适配本机布局(/opt/robot/feetech-ft5-r5/), 其余保持原样
+# (无 robotd/updaterd 依赖、非特权用户、全部沙箱加固, 见原注释)。
+[Unit]
+Description=Robot BLE transport adapter
+After=dbus.service bluetooth.service
+Wants=bluetooth.service
+After=local-fs.target
+
+[Service]
+Type=exec
+ExecStart=/opt/robot/feetech-ft5-r5/btd
+User=btd
+Group=btd
+SupplementaryGroups=robot bluetooth
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+Environment=RUST_LOG=info
+StandardOutput=journal
+StandardError=journal
+RuntimeDirectory=btd
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Minimal configd PIN source for btd (system.pairingPin only)
+After=local-fs.target
+Before=btd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/duck/ota/configd_pin_stub.py
+Restart=always
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
