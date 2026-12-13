@@ -12,7 +12,7 @@
 """
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\duck-control\src\deployment.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\duck-control\src\deployment.rs")
 
 src = P.read_bytes().decode("utf-8")
 assert "\r" not in src, "deployment.rs 应为 LF"

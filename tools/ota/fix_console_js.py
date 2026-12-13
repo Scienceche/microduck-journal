@@ -6,7 +6,7 @@ import ast
 import re
 from pathlib import Path
 
-P = Path(r"C:\duck_work\ota\duck_console.py")
+P = Path(r"E:\duck_work\ota\duck_console.py")
 src = P.read_text(encoding="utf-8")
 ast.parse(src)
 

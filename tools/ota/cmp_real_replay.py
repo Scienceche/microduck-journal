@@ -4,8 +4,8 @@
 import json
 from pathlib import Path
 
-r15 = json.loads(Path(r"C:\duck_work\replay_run15_2000_real.json").read_text(encoding="utf-8"))
-r16 = json.loads(Path(r"C:\duck_work\replay_run16_750_real.json").read_text(encoding="utf-8"))
+r15 = json.loads(Path(r"E:\duck_work\replay_run15_2000_real.json").read_text(encoding="utf-8"))
+r16 = json.loads(Path(r"E:\duck_work\replay_run16_750_real.json").read_text(encoding="utf-8"))
 
 print("%-30s %-10s %8s %8s %8s" % ("来源", "姿态", "run15(s)", "run16(s)", "差值"))
 print("-" * 70)

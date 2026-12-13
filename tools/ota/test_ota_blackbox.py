@@ -20,7 +20,7 @@ import tempfile
 import time as real_time
 from pathlib import Path
 
-BASE = Path(r"C:\duck_work\ota")
+BASE = Path(r"E:\duck_work\ota")
 sys.path.insert(0, str(BASE))
 
 FAILS = []

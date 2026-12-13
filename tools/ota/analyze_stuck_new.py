@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-FILES = sorted(glob.glob(r"C:\duck_work\shadow_period\fall_recs\摔倒卡住状态*.json"))
+FILES = sorted(glob.glob(r"E:\duck_work\shadow_period\fall_recs\摔倒卡住状态*.json"))
 
 IDS = {
     "20": "L_yaw", "21": "L_roll", "22": "L_pitch", "23": "L_knee", "24": "L_ank",

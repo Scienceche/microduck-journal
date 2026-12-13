@@ -12,9 +12,9 @@ import re
 import sys
 from pathlib import Path
 
-ORIG = Path(r"C:\duck_work\ota\pad_live_original_1115.py")
-NEW_BE = Path(r"C:\duck_work\ota\pad_live_new_backend.py")
-OUT = Path(r"C:\duck_work\ota\pad_live.py")
+ORIG = Path(r"E:\duck_work\ota\pad_live_original_1115.py")
+NEW_BE = Path(r"E:\duck_work\ota\pad_live_new_backend.py")
+OUT = Path(r"E:\duck_work\ota\pad_live.py")
 
 
 def extract_page(src):

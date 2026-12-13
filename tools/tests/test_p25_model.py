@@ -3,7 +3,7 @@
 """P2.5 模型单元测试(对抗审查后扩充): 冻结/std/钳制角点/导出 parity(含倒地段)。"""
 import sys
 
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import numpy as np
 import torch
 from tensordict import TensorDict

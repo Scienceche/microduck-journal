@@ -2,11 +2,11 @@
 """Fix ONNX export in test_p2_pipeline.py"""
 from pathlib import Path
 
-p = Path(r"C:\duck_work\test_p2_pipeline.py")
+p = Path(r"E:\duck_work\test_p2_pipeline.py")
 s = p.read_text(encoding="utf-8")
 
 old_block = '''torch.onnx.export(
-    model._dual_forward, dummy, r"C:\\duck_work\\de_mlp_test.onnx",
+    model._dual_forward, dummy, r"E:\\duck_work\\de_mlp_test.onnx",
     input_names=["obs"], output_names=["actions"])'''
 
 new_block = '''class _ExportWrapper(nn.Module):
@@ -18,7 +18,7 @@ new_block = '''class _ExportWrapper(nn.Module):
 
 wrapper = _ExportWrapper(model)
 torch.onnx.export(
-    wrapper, dummy, r"C:\\duck_work\\de_mlp_test.onnx",
+    wrapper, dummy, r"E:\\duck_work\\de_mlp_test.onnx",
     input_names=["obs"], output_names=["actions"])'''
 
 assert old_block in s, "ONNX block not found"

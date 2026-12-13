@@ -13,10 +13,10 @@ import json
 import sys
 from pathlib import Path
 
-A = Path(r"C:\duck_work\kissqy-studio\Microduck-Training-Studio-R1.5.27\training\hd1910_m6.json")
-B = Path(r"C:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
-C = Path(r"C:\duck_work\bam\bam\params\feetech_hd1910_7_4V\m6.json")
-LIVE = Path(r"C:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
+A = Path(r"E:\duck_work\kissqy-studio\Microduck-Training-Studio-R1.5.27\training\hd1910_m6.json")
+B = Path(r"E:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
+C = Path(r"E:\duck_work\bam\bam\params\feetech_hd1910_7_4V\m6.json")
+LIVE = Path(r"E:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
 
 
 def flat(v, prefix=""):

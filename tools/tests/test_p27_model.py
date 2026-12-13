@@ -8,7 +8,7 @@
 """
 import sys
 
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import numpy as np
 import torch
 from tensordict import TensorDict
@@ -26,9 +26,9 @@ def check(name, ok, detail=""):
 
 
 DIST = {"class_name": "GaussianDistribution", "init_std": 1.0, "std_type": "scalar"}
-CKPT = r"C:\duck_work\microduck_rl\logs\rsl_rl\velstand\p27_dual_norm_init\model_0.pt"
-R8 = r"C:\duck_work\microduck_rl\logs\rsl_rl\velocity\2026-11-10_13-20-40_velocity\model_3999.pt"
-R6 = r"C:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-09_09-06-54_microduck_stand\model_3999.pt"
+CKPT = r"E:\duck_work\microduck_rl\logs\rsl_rl\velstand\p27_dual_norm_init\model_0.pt"
+R8 = r"E:\duck_work\microduck_rl\logs\rsl_rl\velocity\2026-11-10_13-20-40_velocity\model_3999.pt"
+R6 = r"E:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-09_09-06-54_microduck_stand\model_3999.pt"
 
 
 def make():

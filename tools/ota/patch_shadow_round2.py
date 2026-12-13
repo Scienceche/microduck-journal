@@ -19,7 +19,7 @@
 import sys
 from pathlib import Path
 
-ROOT = Path(r"C:\duck_work\kissqy-firmware\robotd\src")
+ROOT = Path(r"E:\duck_work\kissqy-firmware\robotd\src")
 
 
 def load(name):

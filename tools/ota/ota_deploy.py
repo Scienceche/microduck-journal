@@ -52,7 +52,7 @@ def write_state(result, extra=None):
     if extra:
         st.update(extra)
     try:
-        Path(r"C:\duck_work\deploy_state.json").write_text(
+        Path(r"E:\duck_work\deploy_state.json").write_text(
             json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:
         pass

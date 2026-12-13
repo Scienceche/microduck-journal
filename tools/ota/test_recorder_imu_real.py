@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-TOOLS = Path("C:/duck_work/ota")
+TOOLS = Path("E:/duck_work/ota")
 PATCH = TOOLS / "patch_recorder_imu.py"
 BEHAVIOR_TEST = TOOLS / "test_recorder_imu_body.py"
 

@@ -12,7 +12,7 @@ import importlib.util
 import sys
 import types
 
-SRC = r"C:\duck_work\ota\pad_live_broken_on_duck.py"
+SRC = r"E:\duck_work\ota\pad_live_broken_on_duck.py"
 
 
 class _Enough(Exception):

@@ -6,9 +6,9 @@ import json
 import shutil
 from pathlib import Path
 
-SRC = Path(r"C:\duck_work\pkg_build")
+SRC = Path(r"E:\duck_work\pkg_build")
 OUR = SRC / ".." / "microduck_rl" / "logs" / "rsl_rl" / "velstand" / "2026-11-12_13-21-15_velstand" / "run11_dual.onnx"
-OUR = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\velstand\2026-11-12_13-21-15_velstand\run11_dual.onnx")
+OUR = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\velstand\2026-11-12_13-21-15_velstand\run11_dual.onnx")
 NEW_SHA = hashlib.sha256(OUR.read_bytes()).hexdigest()
 OUT = SRC / f"models/{NEW_SHA}"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -42,10 +42,10 @@ m["description"] = ("P2.7 双专家(run8行+run6起)+双输入gate(重力+命令
                     "专家与双归一化器训练后逐位不变(实证)")
 m["training"].update({
     "checkpoint": 1999,
-    "source_file": "C:/duck_work/microduck_rl/logs/rsl_rl/velstand/2026-11-12_13-21-15_velstand/model_1999.pt",
+    "source_file": "E:/duck_work/microduck_rl/logs/rsl_rl/velstand/2026-11-12_13-21-15_velstand/model_1999.pt",
 })
 m["training_snapshot_sha256"] = hashlib.sha256(Path(
-    r"C:\duck_work\microduck_rl\logs\rsl_rl\velstand\2026-11-12_13-21-15_velstand\model_1999.pt"
+    r"E:\duck_work\microduck_rl\logs\rsl_rl\velstand\2026-11-12_13-21-15_velstand\model_1999.pt"
 ).read_bytes()).hexdigest()
 (OUT / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
 

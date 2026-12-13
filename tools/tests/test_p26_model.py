@@ -10,7 +10,7 @@
 """
 import sys
 
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import numpy as np
 import torch
 from tensordict import TensorDict

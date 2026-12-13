@@ -9,7 +9,7 @@
 import re
 from pathlib import Path
 
-CFG = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_standup_env_cfg.py")
+CFG = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_standup_env_cfg.py")
 raw = CFG.read_bytes().decode("utf-8")
 NL = "\r\n" if "\r\n" in raw[:2000] else "\n"
 src = raw.replace("\r\n", "\n")

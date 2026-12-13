@@ -88,7 +88,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--replay", required=True,
                     help="replay_falls.py 的报告 JSON(必须 verdict=ok)")
-    ap.add_argument("--out", default=r"C:\duck_work\gate_verdict.json",
+    ap.add_argument("--out", default=r"E:\duck_work\gate_verdict.json",
                     help="verdict 输出文件(不含 Token)")
     ap.add_argument("--skip-token", action="store_true",
                     help="仅供干跑检查各项数值; 不产出可用的 verdict")
@@ -141,7 +141,7 @@ def main():
     # 归档: gate_verdict_2026-11-26.json (19/19 全过 + 现场 Token)。
     run = rep1.get("running_secs") or 0
     prior_secs = 0.0
-    prior = Path(r"C:\duck_work\gate_verdict_2026-11-26.json")
+    prior = Path(r"E:\duck_work\gate_verdict_2026-11-26.json")
     if prior.is_file():
         try:
             prior_secs = float(json.loads(prior.read_text(encoding="utf-8")).get("running_secs") or 0)

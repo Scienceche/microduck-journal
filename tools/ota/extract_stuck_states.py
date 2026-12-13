@@ -8,17 +8,17 @@
   卡头姿态.json            — 旧策略的无限期卡死状态(接管前采集)
 判据: 躯干前倾(g_x > 0.5, 即倾角>30°)的帧 = 头贴地区域。
 采样: 每 5 帧(0.2s)取 1 帧去重近邻; 输出训练 14 关节序(左腿5+颈头4+右腿5, 去嘴)。
-产物: C:/duck_work/stuck_states_run16.json  [{"gravity":[3], "joints":[14]}, ...]
+产物: E:/duck_work/stuck_states_run16.json  [{"gravity":[3], "joints":[14]}, ...]
 """
 import json
 from pathlib import Path
 
 SRC = [p for p in [
-    Path(r"C:\duck_work\shadow_period\fall_recs\摔倒头贴地尝试起来.json"),
-    Path(r"C:\duck_work\shadow_period\fall_recs\卡头姿态.json"),   # 鸭子充电离线中, 暂缺可跳过(上线后补采)
+    Path(r"E:\duck_work\shadow_period\fall_recs\摔倒头贴地尝试起来.json"),
+    Path(r"E:\duck_work\shadow_period\fall_recs\卡头姿态.json"),   # 鸭子充电离线中, 暂缺可跳过(上线后补采)
 ] if p.is_file()]
 assert SRC, "一个录制都没有"
-OUT = Path(r"C:\duck_work\stuck_states_run16.json")
+OUT = Path(r"E:\duck_work\stuck_states_run16.json")
 # 录制 15 关节序(20-24,30-34,10-14) -> 训练 14 关节序(去嘴: 30-34 里的 34)
 REC2TRAIN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14]
 

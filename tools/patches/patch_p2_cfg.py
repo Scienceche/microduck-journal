@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 
 # ---- 1. 修改 microduck_velstand_env_cfg.py 的 actor cfg ----
-P = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_velstand_env_cfg.py")
+P = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_velstand_env_cfg.py")
 src = P.read_text(encoding="utf-8")
 
 # Backup
@@ -40,7 +40,7 @@ print("2. verified in file")
 # ---- 2. 修改 distill.py 的 BC 蒸馏 — 双专家模式下不再需要外部教师 ----
 # 因为两个分支本身就是"教师"(run8 行走 + run6 站立)
 # 所以 PpoWithExpertBc 的 BC loss 可以关掉(或只保留 gate 学习的梯度)
-P2 = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\distill.py")
+P2 = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\distill.py")
 src2 = P2.read_text(encoding="utf-8")
 
 # 把 BC coef 降为 0(双专家内部已有锚定, 不需要外部教师)

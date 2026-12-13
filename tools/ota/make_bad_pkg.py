@@ -7,7 +7,7 @@ import json
 import shutil
 from pathlib import Path
 
-SRC = Path(r"C:\duck_work\pkg_build")
+SRC = Path(r"E:\duck_work\pkg_build")
 GOOD = SRC / "models" / "7a2fddbd3ba0609db257c8c3befefc3e3bdebedb0dc8f674827b20c41a63ff7c"
 BAD = SRC / "models" / "dead0000bad0000bad0000bad0000bad0000bad0000bad0000bad0000bad00ff"
 if BAD.exists():

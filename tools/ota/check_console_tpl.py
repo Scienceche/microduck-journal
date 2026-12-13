@@ -5,7 +5,7 @@ import ast
 import re
 from pathlib import Path
 
-src = Path(r"C:\duck_work\ota\duck_console.py").read_text(encoding="utf-8")
+src = Path(r"E:\duck_work\ota\duck_console.py").read_text(encoding="utf-8")
 ast.parse(src)
 m = re.search(r'PAGE = """(.*?)"""', src, re.S)
 assert m, "PAGE 未找到"

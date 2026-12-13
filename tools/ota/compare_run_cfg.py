@@ -31,8 +31,8 @@ _Tuples.add_multi_constructor(
     "tag:yaml.org,2002:python/name:", lambda loader, suffix, node: f"<name:{suffix}>"
 )
 
-LIVE = Path(r"C:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
-RUN15 = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-24_13-50-09_microduck_stand")
+LIVE = Path(r"E:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
+RUN15 = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-24_13-50-09_microduck_stand")
 
 
 def brief(v, n=110):

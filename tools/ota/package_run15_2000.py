@@ -16,7 +16,7 @@
 
 为什么 HOME 可以"保持": run15 训练时的默认姿态(env.yaml init_state)就是 -0.335/0.3315,
 与现役包的 HOME 相同; 脚本对 14 个关节逐个断言这一点。
-用法: C:\\duck_work\\microduck_rl\\.venv\\Scripts\\python.exe package_run15_2000.py
+用法: E:\\duck_work\\microduck_rl\\.venv\\Scripts\\python.exe package_run15_2000.py
 """
 import copy
 import datetime
@@ -36,14 +36,14 @@ from mjlab_microduck.robot.microduck_constants import (
     MICRODUCK_GROUNDCONTACT_BACKLASH_XML,
 )
 
-BASE = Path(r"C:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
-RUN = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-24_13-50-09_microduck_stand")
+BASE = Path(r"E:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
+RUN = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-24_13-50-09_microduck_stand")
 ONNX = RUN / "export_2000" / "policy.onnx"
 CKPT = RUN / "model_2000.pt"
-BAM_TRAIN = Path(r"C:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
-TRAIN_REPO = Path(r"C:\duck_work\microduck_rl")
+BAM_TRAIN = Path(r"E:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
+TRAIN_REPO = Path(r"E:\duck_work\microduck_rl")
 TASK = "Mjlab-StandUp-Flat-Backlash-MicroDuck"
-OUT_ROOT = Path(r"C:\duck_work\pkg_build\models")
+OUT_ROOT = Path(r"E:\duck_work\pkg_build\models")
 FIRMWARE_BAM_SHA = "ef2d51adfb1cc0831b9b02ca19aa9176fceecdf725148d084378d7d9a64afceb"
 JOINTS = [
     "left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle",
@@ -297,7 +297,7 @@ c["onnx_metadata"] = {
 }
 c["runtime_home_rad"] = [home_by_joint[j] for j in base_c["runtime_joint_order"]]
 c["model_origin"] = {
-    "tool": "microduck_rl rsl_rl PPO, launcher C:/duck_work/launch_run15.py (不是 Training Studio)",
+    "tool": "microduck_rl rsl_rl PPO, launcher E:/duck_work/launch_run15.py (不是 Training Studio)",
     "task": TASK,
     "warm_start": {"run": "69u48n8l_9750", "checkpoint": "model_9750.pt", "role": "alpha_stand teacher"},
     "num_envs": 2048,
@@ -314,7 +314,7 @@ except Exception as e:  # noqa: BLE001
     c["training_source"]["git"] = f"rev-parse 失败: {type(e).__name__}"
 c["note"] = "目标固件 0.15.1(契约解析器需认识 Flat-Backlash 起身任务名)。本包先以影子模式运行: 只推理、只记录, 不驱动机器人。"
 c["packaging"] = {
-    "script": "C:/duck_work/ota/package_run15_2000.py",
+    "script": "E:/duck_work/ota/package_run15_2000.py",
             "built_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     "base_package": BASE.name,
     "kept_from_base": ["model.joints (HOME)", "model.actuators", "hardware_calibration", "observations", "actions",
@@ -323,7 +323,7 @@ c["packaging"] = {
                             "model_origin", "training_source", "note"],
     "firmware_read_fields_verified_against_run15": checked,
     "eval_sim": {
-        "criteria": "eval_stage2.py: 成功率% / 结束时站立%; 六场景顺序见 C:/duck_work/eval_stage2/summary.json; 每场景多种子",
+        "criteria": "eval_stage2.py: 成功率% / 结束时站立%; 六场景顺序见 E:/duck_work/eval_stage2/summary.json; 每场景多种子",
         "run15@2000": {"seed1": [100, 100, 94, 100, 100, 100], "seed2": [100, 100, 84, 100, 100, 100]},
         "terrain": "Flat",
         "note": "仿真成功率不代表真机; 真机以影子期与之后的落地验收为准。",
@@ -350,7 +350,7 @@ m.update({
         "checkpoint": 2000,
         "source_file": str(CKPT),
         "source_file_sha256": sha256_file(CKPT),
-        "launcher": "C:/duck_work/launch_run15.py",
+        "launcher": "E:/duck_work/launch_run15.py",
         "warm_start": "69u48n8l_9750/model_9750.pt",
         "note": "microduck_rl rsl_rl 训练(非 Training Studio); 2048 envs x 24 steps/iter",
     },

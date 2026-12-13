@@ -5,7 +5,7 @@ from pathlib import Path
 
 import ast
 
-P = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\mdp.py")
+P = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\mdp.py")
 s = P.read_text(encoding="utf-8")
 
 # 1) 签名

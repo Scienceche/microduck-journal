@@ -3,7 +3,7 @@
 """逐通道 z-score: 今日 obs 分布 vs run8 训练归一化统计。"""
 import sys
 
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import copy
 
 import numpy as np
@@ -28,7 +28,7 @@ env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0")
 obs, _ = env.reset()
 
 r8 = torch.load(
-    r"C:\duck_work\microduck_rl\logs\rsl_rl\velocity\2026-11-10_13-20-40_velocity\model_3999.pt",
+    r"E:\duck_work\microduck_rl\logs\rsl_rl\velocity\2026-11-10_13-20-40_velocity\model_3999.pt",
     map_location="cpu", weights_only=False)["actor_state_dict"]
 mean = r8["obs_normalizer._mean"].flatten().numpy()
 std = r8["obs_normalizer._std"].flatten().numpy()

@@ -3,7 +3,7 @@
 """hot-fix 8 编译修正: process_job 签名 + 重复 hold 字段 + abort_motion_all format。"""
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) process_job 签名补 held_ids 参数

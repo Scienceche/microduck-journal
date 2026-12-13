@@ -14,8 +14,8 @@ import json
 import math
 from pathlib import Path
 
-FILES = sorted(glob.glob(r"C:\duck_work\shadow_period\fall_recs\摔倒卡住状态*.json"))
-OUT = Path(r"C:\duck_work\stuck_states_faceup.json")
+FILES = sorted(glob.glob(r"E:\duck_work\shadow_period\fall_recs\摔倒卡住状态*.json"))
+OUT = Path(r"E:\duck_work\stuck_states_faceup.json")
 
 # 舵机id -> 训练序下标 (与 extract_stuck_states.py 的 REC2TRAIN 一致)
 REC2TRAIN = [20, 21, 22, 23, 24, 30, 31, 32, 33, 10, 11, 12, 13, 14]

@@ -13,7 +13,7 @@ inferred=0 —— 影子线程启动 50ms 后自己退出。
 """
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\shadow.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\shadow.rs")
 
 src = P.read_bytes().decode("utf-8")
 assert "\r" not in src, "shadow.rs 应为 LF"

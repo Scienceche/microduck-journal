@@ -14,7 +14,7 @@ import sys
 import threading
 import types
 
-SRC = "C:/duck_work/ota/dryrun/server_fake.py"
+SRC = "E:/duck_work/ota/dryrun/server_fake.py"
 spec = importlib.util.spec_from_file_location("rec_under_test", SRC)
 m = importlib.util.module_from_spec(spec)
 sys.modules["rec_under_test"] = m

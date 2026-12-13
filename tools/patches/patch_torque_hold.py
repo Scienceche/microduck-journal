@@ -10,7 +10,7 @@ Relax 仍然一键切断全部扭矩(既有安全语义不变)。
 """
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) 枚举加变体(接在 Move 之后)

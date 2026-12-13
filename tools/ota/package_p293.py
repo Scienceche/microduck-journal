@@ -10,10 +10,10 @@ import json
 import shutil
 from pathlib import Path
 
-PKG_ROOT = Path(r"C:\duck_work\pkg_build")
+PKG_ROOT = Path(r"E:\duck_work\pkg_build")
 BASE = PKG_ROOT / "models" / "7e0dad9de2ef540388384df51d26b63196db0d0a71e425955a7d0e1a88984237"
-OUR = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\velstand\p293_mass828\p293.onnx")
-R14_500 = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-16_21-01-27_microduck_stand\model_500.pt")
+OUR = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\velstand\p293_mass828\p293.onnx")
+R14_500 = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-11-16_21-01-27_microduck_stand\model_500.pt")
 
 assert BASE.is_dir(), "P2.9.1 包目录不存在"
 NEW_SHA = hashlib.sha256(OUR.read_bytes()).hexdigest()

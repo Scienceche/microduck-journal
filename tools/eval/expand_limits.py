@@ -11,7 +11,7 @@ import re
 NEW_RANGE = "range=\"-3.141592653589793 3.141592653589793\""
 
 for xml_name in ("robot_allcollisions.xml", "robot_groundcontact_backlash.xml"):
-    P = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\robot\microduck") / xml_name
+    P = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\robot\microduck") / xml_name
     s = P.read_text(encoding="utf-8")
 
     # 找所有 ±90° (±1.5707963...) 的 range, 只在 chosen_actuator class 的关节上替换

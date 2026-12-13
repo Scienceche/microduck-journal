@@ -6,7 +6,7 @@ import gzip
 import json
 from pathlib import Path
 
-FILES = sorted(glob.glob(r"C:\duck_work\shadow_period\fall_recs\accept_1210\*.gz"))
+FILES = sorted(glob.glob(r"E:\duck_work\shadow_period\fall_recs\accept_1210\*.gz"))
 
 evs = []
 for f in FILES:

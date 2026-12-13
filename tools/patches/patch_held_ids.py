@@ -10,7 +10,7 @@
 """
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) abort_motion → 部分断; 新增 abort_motion_all

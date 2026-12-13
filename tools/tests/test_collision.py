@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """方案 C 碰撞检查: 把关节推到极限(±180°), 看 mesh 穿模和接触力是否物理合理。"""
 import sys, math
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import copy
 import torch
 import mujoco

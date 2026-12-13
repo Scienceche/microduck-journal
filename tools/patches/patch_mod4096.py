@@ -11,7 +11,7 @@
 from pathlib import Path
 import ast  # noqa: F401  (py 侧仅校验自身)
 
-P = Path(r"C:\duck_work\kissqy-firmware\duck-control\src\feetech.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\duck-control\src\feetech.rs")
 s = P.read_text(encoding="utf-8")
 
 old = """    pub fn decode(raw: &[u8]) -> Result<Self> {

@@ -4,7 +4,7 @@
 import copy
 import sys
 
-sys.path.insert(0, r"C:\duck_work\microduck_rl\src")
+sys.path.insert(0, r"E:\duck_work\microduck_rl\src")
 import torch
 
 from mjlab.envs import ManagerBasedRlEnv

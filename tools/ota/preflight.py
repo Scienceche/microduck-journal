@@ -24,7 +24,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-RL = Path(r"C:\duck_work\microduck_rl")
+RL = Path(r"E:\duck_work\microduck_rl")
 sys.path.insert(0, str(RL / "src"))
 sys.path.insert(0, str(RL))
 

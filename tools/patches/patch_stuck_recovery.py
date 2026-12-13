@@ -9,7 +9,7 @@
 """
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\main.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\main.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) 在 controller.step() 调用前加状态变量声明(找到外层作用域)

@@ -12,8 +12,8 @@
 """
 from pathlib import Path
 
-MDP = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\mdp.py")
-CFG = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_standup_env_cfg.py")
+MDP = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\mdp.py")
+CFG = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\tasks\microduck_standup_env_cfg.py")
 
 # ================================================================ mdp.py
 # 该文件实测整文件 CRLF(7795/7795) —— 读入统一按 LF 处理, 落盘时还原原风格。

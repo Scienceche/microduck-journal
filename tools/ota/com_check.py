@@ -18,9 +18,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-XML = Path(r"C:\duck_work\microduck_rl\src\mjlab_microduck\robot\microduck\robot_allcollisions.xml")
+XML = Path(r"E:\duck_work\microduck_rl\src\mjlab_microduck\robot\microduck\robot_allcollisions.xml")
 CAL = Path(r"/tmp/hd1910-calibration.toml")  # 回放模式在鸭子侧/拷贝后用
-CAL_LOCAL = Path(r"C:\duck_work\ota\hd1910-calibration.toml")
+CAL_LOCAL = Path(r"E:\duck_work\ota\hd1910-calibration.toml")
 SAFE_MARGIN = 0.015  # 1.5cm 安全裕度
 
 HOME_RAD = {  # 部署合同 STAND3 HOME(与 robotd 部署包一致)
@@ -246,12 +246,12 @@ def main():
                 ("%.2f rad" % c_zero) if c_zero else "不翻"))
             rows.append((pay_g, c_safe, c_zero))
         import csv
-        with open(r"C:\duck_work\ota\beak_envelope.csv", "w", newline="") as f:
+        with open(r"E:\duck_work\ota\beak_envelope.csv", "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["payload_g", "neck_safe_rad", "neck_tipover_rad"])
             for r in rows:
                 w.writerow([r[0], r[1] if r[1] is not None else "", r[2] if r[2] is not None else ""])
-        print("CSV: C:\\duck_work\\ota\\beak_envelope.csv")
+        print("CSV: E:\\duck_work\\ota\\beak_envelope.csv")
         return
     if mode == "home":
         m, com, hull = ck.solve(HOME_RAD)

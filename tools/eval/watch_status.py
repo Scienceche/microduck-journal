@@ -26,9 +26,9 @@ STEPS_PER_ENV = 24
 LOG_ROOT = (
     sys.argv[2]
     if len(sys.argv) > 2
-    else r"C:\duck_work\microduck_rl\logs\rsl_rl\velocity"
+    else r"E:\duck_work\microduck_rl\logs\rsl_rl\velocity"
 )
-STATUS = r"C:\imu_build\rl_logs\status.json"
+STATUS = r"E:\imu_build\rl_logs\status.json"
 EPISODE_LIMIT = 1000  # 20 s at 50 Hz (base velocity env episode_length_s)
 
 

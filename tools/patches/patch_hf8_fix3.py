@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) abort_motion_all: format 内联 {suffix} 已捕获, 去掉位置参数 suffix

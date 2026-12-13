@@ -36,10 +36,10 @@ print(f"PASS: gate upright={g_up:.3f} tilted={g_tilt:.3f} fallen={g_fall:.3f}")
 
 # 4) ONNX export
 dummy = torch.randn(1, 61)
-torch.onnx.export(model, dummy, "C:\duck_work\de_test.onnx",
+torch.onnx.export(model, dummy, "E:\duck_work\de_test.onnx",
                   input_names=["obs"], output_names=["actions"])
 import onnxruntime as ort
-sess = ort.InferenceSession("C:\duck_work\de_test.onnx", providers=["CPUExecutionProvider"])
+sess = ort.InferenceSession("E:\duck_work\de_test.onnx", providers=["CPUExecutionProvider"])
 result = sess.run(None, {"obs": dummy.numpy()})[0]
 assert result.shape == (1, 14)
 print(f"PASS: ONNX export + inference, shape {result.shape}")

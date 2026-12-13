@@ -8,7 +8,7 @@
   替换 —— 任务名 Mjlab-StandUp-Flat-Backlash-MicroDuck、run16 自己的训练配置与导出元数据。
   断言 —— 固件契约解析器读取的每一个字段逐项等于 run16 params/env.yaml 或 ONNX 实测值; 哈希链自洽。
 
-用法: C:\\duck_work\\microduck_rl\\.venv\\Scripts\\python.exe package_run16_750.py
+用法: E:\\duck_work\\microduck_rl\\.venv\\Scripts\\python.exe package_run16_750.py
 """
 import copy
 import datetime
@@ -27,14 +27,14 @@ from mjlab_microduck.robot.microduck_constants import (
     MICRODUCK_GROUNDCONTACT_BACKLASH_XML,
 )
 
-BASE = Path(r"C:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
-RUN = Path(r"C:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-12-01_00-18-11_microduck_stand")
+BASE = Path(r"E:\duck_work\pkg_build\models\13f456ab9548ee17cf51da6f28f747913856bf9357eab212f306f0140829d166")
+RUN = Path(r"E:\duck_work\microduck_rl\logs\rsl_rl\microduck_stand\2026-12-01_00-18-11_microduck_stand")
 ONNX = RUN / "export_750" / "policy.onnx"
 CKPT = RUN / "model_750.pt"
-BAM_TRAIN = Path(r"C:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
-TRAIN_REPO = Path(r"C:\duck_work\microduck_rl")
+BAM_TRAIN = Path(r"E:\duck_work\bam\bam\params\hd1910_kissqy\m6.json")
+TRAIN_REPO = Path(r"E:\duck_work\microduck_rl")
 TASK = "Mjlab-StandUp-Flat-Backlash-MicroDuck"
-OUT_ROOT = Path(r"C:\duck_work\pkg_build\models")
+OUT_ROOT = Path(r"E:\duck_work\pkg_build\models")
 FIRMWARE_BAM_SHA = "ef2d51adfb1cc0831b9b02ca19aa9176fceecdf725148d084378d7d9a64afceb"
 JOINTS = [
     "left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle",
@@ -275,14 +275,14 @@ c["onnx_metadata"] = {
 }
 c["runtime_home_rad"] = [home_by_joint[j] for j in base_c["runtime_joint_order"]]
 c["model_origin"] = {
-    "tool": "microduck_rl rsl_rl PPO, launcher C:/duck_work/launch_run16.py (不是 Training Studio)",
+    "tool": "microduck_rl rsl_rl PPO, launcher E:/duck_work/launch_run16.py (不是 Training Studio)",
     "task": TASK,
     "warm_start": {
         "run": "2026-11-24_13-50-09_microduck_stand",
         "checkpoint": "model_2000.pt",
         "role": "run15@2000 live standup",
     },
-    "single_variable_change": "30% reset injects real recorded stuck-head states (C:/duck_work/stuck_states_run16.json, 81 states)",
+    "single_variable_change": "30% reset injects real recorded stuck-head states (E:/duck_work/stuck_states_run16.json, 81 states)",
     "num_envs": 2048,
     "max_iterations": 1200,
     "selected_iteration": 750,
@@ -301,7 +301,7 @@ except Exception as e:  # noqa: BLE001
     c["training_source"]["git"] = f"rev-parse 失败: {type(e).__name__}"
 c["note"] = "目标固件 0.15.1(含影子模式与 Flat-Backlash 白名单)。run16@750 针对真实卡头状态微调; 先以影子模式上机, 不驱动。"
 c["packaging"] = {
-    "script": "C:/duck_work/ota/package_run16_750.py",
+    "script": "E:/duck_work/ota/package_run16_750.py",
     "built_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     "base_package": BASE.name,
     "kept_from_base": ["model.joints (HOME)", "model.actuators", "hardware_calibration", "observations", "actions",
@@ -337,7 +337,7 @@ m.update({
         "checkpoint": 750,
         "source_file": str(CKPT),
         "source_file_sha256": sha256_file(CKPT),
-        "launcher": "C:/duck_work/launch_run16.py",
+        "launcher": "E:/duck_work/launch_run16.py",
         "warm_start": "2026-11-24_13-50-09_microduck_stand/model_2000.pt",
         "note": "microduck_rl rsl_rl 微调; 2048 envs x 24 steps/iter; 30% set_recorded_state(stuck_states_run16.json)",
     },

@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-FP = Path(r"C:\duck_work\shadow_period\fall_recs\坐下起来不利索1.json")
+FP = Path(r"E:\duck_work\shadow_period\fall_recs\坐下起来不利索1.json")
 d = json.loads(FP.read_text(encoding="utf-8"))
 samples = d.get("samples") if isinstance(d, dict) else d
 n = len(samples)

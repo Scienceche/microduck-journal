@@ -3,7 +3,7 @@
 """hot-fix 9 bug 修复: 脉冲过期后的清零搬到检测区(不依赖 if in_pulse 分支)。"""
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\main.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\main.rs")
 s = P.read_text(encoding="utf-8")
 
 # 在检测代码之后、in_pulse 计算之前，加过期清零

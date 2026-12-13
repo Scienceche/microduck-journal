@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
 
-P = Path(r"C:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
+P = Path(r"E:\duck_work\kissqy-firmware\robotd\src\feetech_commissioning.rs")
 s = P.read_text(encoding="utf-8")
 
 # 1) format 内联捕获与位置参数冲突 → 去掉位置参数

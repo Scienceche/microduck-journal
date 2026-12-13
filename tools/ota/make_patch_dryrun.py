@@ -3,9 +3,9 @@
 """生成 patch_recorder_imu.py 的干跑副本: 目标指向本地假文件, 不碰鸭子。"""
 from pathlib import Path
 
-SRC = Path("C:/duck_work/ota/patch_recorder_imu.py")
-FAKE = "C:/duck_work/ota/dryrun/server_fake.py"
-OUT = Path("C:/duck_work/ota/dryrun/patch_dryrun.py")
+SRC = Path("E:/duck_work/ota/patch_recorder_imu.py")
+FAKE = "E:/duck_work/ota/dryrun/server_fake.py"
+OUT = Path("E:/duck_work/ota/dryrun/patch_dryrun.py")
 
 s = SRC.read_text(encoding="utf-8")
 a1 = 'SRV = Path("/opt/duck-calib/server.py")'
