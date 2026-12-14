@@ -31,6 +31,10 @@ RUNS = {
     "r17k": LOGS / "2026-12-14_03-18-34_microduck_stand",      # 已停, 只有 250/500/750/1000
     "r17r": LOGS / "2026-12-14_07-35-14_microduck_stand",   # 07:35 起: r17n@500 热启动 + 增益/延迟/噪声三维随机化 (launch_run17r.py); 09:05 停在 831 迭代
     "r17s": LOGS / "2026-12-14_09-20-28_microduck_stand",   # run17s (launch_run17s.py): r17n@500 热启动 + 交接态重置池 + 动作变化率惩罚固定
+    # run17t (launch_run17t.py, 2026-12-14 11:08): r17q_750 热启动 + 交接态重置池 + 增益/延迟/噪声随机化 (调试记录 §8.17 (6))。
+    # 目录名点火后写在 run17t_dir.txt; 没点火时指向一个不存在的目录 —— 下面所有判断都靠 is_dir()。
+    "r17t": ((LOGS / (RL.parent / "run17t_dir.txt").read_text(encoding="utf-8").strip()) if (RL.parent / "run17t_dir.txt").is_file()
+             else LOGS / "__run17t_not_started__"),
 }
 DEPLOYED_CKPT = LOGS / "2026-12-01_00-18-11_microduck_stand" / "model_750.pt"
 NOISE_VARIANTS = [                                                 # 与 stand_slot_verdict.NOISE_VARIANTS 保持一致
@@ -42,7 +46,9 @@ NOISE_VARIANTS = [                                                 # 与 stand_s
 # 2026-12-14 09:25 调整: run17s (交接态重置池, 主线) 排最前; run17q 停在 1233 迭代、run17r 停在 831 迭代 → 只留盘上有的存点。
 # 2026-12-14 10:25: 环路探针的指令延迟覆盖曾泄漏给同一进程里后面的变体 (patch_loop_probe_leak.py), 所有候选的噪声维行已作废
 # (invalidate_noise_rows.py) —— 这里把队列3 评过的旧存点也排进来补测噪声维; run17m 750–1500 从没评过, 不再排 (整跑 13 变体太占卡)。
-ORDER = [("r17s", 250), ("r17s", 500), ("r17s", 750), ("r17s", 1000), ("r17s", 1250), ("r17s", 1500),
+# 2026-12-14 11:08: run17t 的存点排在 run17s 之后、旧存点之前; 没点火时不排 (否则队列会一直等它)。
+ORDER = [("r17s", 250), ("r17s", 500), ("r17s", 750), ("r17s", 1000), ("r17s", 1250), ("r17s", 1500)] + \
+    ([("r17t", it) for it in (250, 500, 750, 1000, 1250, 1500)] if RUNS["r17t"].is_dir() else []) + [
          ("r17q", 750), ("r17r", 500),
          ("r17k", 250), ("r17m", 250), ("r17m", 500), ("r17q", 250), ("r17q", 500), ("r17r", 250),
          ("r17q", 1000), ("r17r", 750)]
@@ -168,13 +174,14 @@ def evaluate(stem, run, it):
         stem, rc, p.get("n_variants", 0), mx(p.get("rows"), "chain_fell"), mx(p.get("rows"), "cap_fell"), "过" if main_ok else "未过",
         n.get("n_variants", 0), mx(wn, "chain_fell"), mx(wn, "cap_fell"), "过" if noise_ok else "未过",
         mx(n.get("rows"), "chain_fell"), mx(n.get("rows"), "cap_fell"), n.get("chatter_max")))
-    if stem.startswith("r17s"):
+    if stem.startswith(("r17s", "r17t")):
         # 2026-12-14 10:26: stand 槽的本职是起身 —— run17s 的存点不管环路门过没过都量起身两档
         gpu_wait(stem)
-        sh([PY, str(DF / "stand_slot_verdict.py"), "getup", "--onnx", str(onnx), "--ckpt", str(ckpt)], lg)
+        # 2026-12-14 11:19: 只量标称档 (一档 13 分钟); kp×2 + 延迟 12 步那一档超出真机范围、在役件自己也只有 0–8%, 留给入围存点手工量
+        sh([PY, str(DF / "stand_slot_verdict.py"), "getup", "--cond", "nominal", "--onnx", str(onnx), "--ckpt", str(ckpt)], lg)
         summarize(stem, onnx, ckpt, lg)
         v = verdict_of(stem)
-        log("%s 起身两档 (不等环路门): %s" % (
+        log("%s 起身 (标称档, 不等环路门): %s" % (
             stem, {k: (x.get("getup_success_pct"), x.get("stand_end_pct"), x.get("pass_")) for k, x in (v.get("getup") or {}).items()}))
     if not (main_ok and noise_ok):
         log("%s 环路门未全过 → 不跑回放/起身; verdict=%s" % (stem, v.get("verdict")))
@@ -207,14 +214,18 @@ PRE_TRIED = {}        # 本次进程里各 run17s 存点插队重试的次数 (�
 
 
 def pending_r17s():
-    """盘上已有、还没评完的 run17s 存点里最早的一个; 没有就 None。
-    2026-12-14 09:55: run17s 是主线, 主循环每一步都先看它 —— 否则落在两轮之间的存点要等好几个小时才轮到。"""
-    for it in (250, 500, 750, 1000, 1250, 1500):
-        stem = "r17s_%d" % it
-        if noise_done(stem) and verdict_of(stem).get("probe", {}).get("complete"):
+    """盘上已有、还没评完的 run17s / run17t 存点里最早的一个 (run17s 优先); 没有就 None。返回 (存点名, 迭代, run)。
+    2026-12-14 09:55: run17s 是主线, 主循环每一步都先看它 —— 否则落在两轮之间的存点要等好几个小时才轮到。
+    2026-12-14 11:08: run17t (调试记录 §8.17 (6)) 同样插队。"""
+    for run in ("r17s", "r17t"):
+        if not RUNS[run].is_dir():
             continue
-        if (RUNS["r17s"] / ("model_%d.pt" % it)).is_file():
-            return stem, it
+        for it in (250, 500, 750, 1000, 1250, 1500):
+            stem = "%s_%d" % (run, it)
+            if noise_done(stem) and verdict_of(stem).get("probe", {}).get("complete"):
+                continue
+            if (RUNS[run] / ("model_%d.pt" % it)).is_file():
+                return stem, it, run
     return None
 
 
@@ -262,11 +273,11 @@ def main():
         pending = 0
         for run, it in ORDER:
             first = pending_r17s()
-            if first and first != ("r17%s_%d" % (run[-1], it), it) and PRE_TRIED.get(first[0], 0) < PRE_TRIES:
+            if first and first[0] != "r17%s_%d" % (run[-1], it) and PRE_TRIED.get(first[0], 0) < PRE_TRIES:
                 PRE_TRIED[first[0]] = PRE_TRIED.get(first[0], 0) + 1
-                log("run17s 有还没评的存点 → 先评 %s (第 %d 次插队)" % (first[0], PRE_TRIED[first[0]]))
-                wait_stable(RUNS["r17s"] / ("model_%d.pt" % first[1]))
-                evaluate(first[0], "r17s", first[1])
+                log("%s 有还没评的存点 → 先评 %s (第 %d 次插队)" % (first[2], first[0], PRE_TRIED[first[0]]))
+                wait_stable(RUNS[first[2]] / ("model_%d.pt" % first[1]))
+                evaluate(first[0], first[2], first[1])
             stem = "r17%s_%d" % (run[-1], it)
             if noise_done(stem) and verdict_of(stem).get("probe", {}).get("complete"):
                 continue

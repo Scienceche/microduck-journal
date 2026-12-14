@@ -95,6 +95,11 @@ def cmd_getup(a):
     ck = Path(a.ckpt).resolve()
     only = [c for c in GETUP_CONDS if not a.cond or c[0] in a.cond.split(",")]
     for cname, kp, lag in only:
+        # 2026-12-14 11:21: 这一档的结果文件已存在就不重跑 (一档约 13 分钟; 队列重启不该把它重算一遍)。要重跑先删那个文件。
+        dst0 = VD / ("getup_%s_%s_%s.json" % (ck.parent.name[:19], ck.stem, cname))
+        if dst0.is_file():
+            print("getup %-10s 已有结果, 不重跑 → %s" % (cname, dst0.name), flush=True)
+            continue
         env = {k: v for k, v in BASEENV.items() if k not in ("MICRODUCK_KP_RANGE", "MICRODUCK_ACT_DELAY")}
         if kp:
             env["MICRODUCK_KP_RANGE"] = kp
