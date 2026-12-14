@@ -907,7 +907,7 @@ def cand_summary_table():
         loop = "%.1f%% / %.1f%%（%d/4）" % (max(ch), max(cp), n) if n else "—（0/4）"
         gu = v.get("getup") or {}
         gm = lambda c: ("%.0f%%" % min((gu.get(c) or {}).get("getup_success_pct", {"": float("nan")}).values())) if gu.get(c) else "—"  # noqa: E731
-        st = step.get(label) or step.get("deployed(在役)") or {}
+        st = step.get("deployed(在役)" if stem == "deployed" else label) or {}   # 2026-12-14 14:25: 只有在役件映射到 "deployed(在役)"; 别的存点没算过就写"—", 不能兜底成在役件的数
         stt = "%.2f / %.2f" % (st["减速摔"]["p50"], st["没摔"]["p50"]) if st.get("减速摔") and st.get("没摔") else "—"
         out.append("| %s | %s | %s | %s ｜ %s | %s |" % (label, bat, loop, gm("nominal"), gm("kp2_lag12"), stt))
     return "\n".join(out)
