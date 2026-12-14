@@ -4427,6 +4427,229 @@ def set_recorded_state(
     env.sim.data.qpos[ids.unsqueeze(1), cols.unsqueeze(0)] = jt
 
 
+_HANDOVER_STATE_POOL = {}
+
+
+def set_handover_state(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    prob: float = 0.20,
+    states_file: str = "",
+    real_frac: float = 0.7,
+    v_fwd_min: float = 0.05,
+    v_fwd_max: float = 0.60,
+    lean_fwd_max_deg: float = 10.0,
+    lean_lat_max_deg: float = 4.0,
+    pitch_rate_min_deg: float = -25.0,
+    pitch_rate_max_deg: float = 30.0,
+    roll_rate_max_deg: float = 30.0,
+    qd_std: float = 1.0,
+    last_leg_max: float = 0.7,
+    joint_noise_std: float = 0.05,
+    z_min: float = 0.11,
+    z_max: float = 0.12,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+):
+    """Reset a subset of envs into a WALK → STAND handover state (2026-12-14, run17s).
+
+    Why: on the real robot the stick releases that ended in a fall were the ones
+    where the stick was centred while the trunk was already leaning forward (3° or
+    more in 6 of the 8 recorded falls) with the legs mid-stride, and the standing
+    network then flip-flops its output every tick — on those exact recorded inputs,
+    in the open loop (decel_fall/handover_openloop_cand.py; every retrained
+    candidate so far does the same). This env never hands the policy such a start:
+    the standing bucket is upright at zero velocity or with a backward shove, and
+    the sim's own walk is slow. So "take over while leaning and rolling forward"
+    was never trained.
+
+    Wired AFTER set_ground_state / set_recorded_state (event order = dict order);
+    overwrites only the sampled subset. Each sampled env is spawned at standing
+    height with:
+      joints + trunk lean   — drawn from a recorded real handover pool when one is
+                              given (states_file: JSON list of {"gravity": [gx,gy,gz],
+                              "joints": [14 rad], "last": [14 rad]}; yaw randomised);
+                              the rest are HOME + noise with a sampled forward lean;
+      root linear velocity  — forward, U(v_fwd_min, v_fwd_max) m/s along the heading
+                              (the walk command tops out at 0.4 m/s);
+      root angular velocity — pool entries: the recorded trunk lean rates (central
+                              difference of asin(gx), asin(gy) over the neighbouring
+                              20 Hz frames), scaled U(0.8, 1.25); otherwise pitch
+                              U(pitch_rate_min_deg, pitch_rate_max_deg), roll ±roll_
+                              rate_max_deg (all °/s; +pitch = tipping further forward,
+                              roll = -d(asin gy)/dt because gy > 0 is a lean to -y);
+      joint velocities      — pool entries: the recorded estimate (legs ≈ 1 rad/s rms),
+                              scaled U(0.8, 1.25); otherwise N(0, qd_std), clipped at 3 sigma;
+      spawn height          — pool entries with a "z": the root height at which the
+                              lower foot just touches the ground (forward kinematics),
+                              ±3 mm; otherwise U(z_min, z_max).
+    The pool file carries the estimates (make_handover_states.py, handover_pool_calib.py):
+    the blackbox that captured the falls has no velocity channel, so they are central
+    differences of 20 Hz joint positions — fine as a distribution, not as ground truth.
+    The root linear speed is the one thing that is simply randomised.
+
+    Previous action: mjlab's reset() runs the reset events first and THEN
+    ManagerBasedRlEnv._reset_idx calls action_manager.reset(), which zeroes
+    _action/_prev_action — so the handover action is stashed on the env and written
+    back from a wrapper around action_manager.reset (decel_fall/debug_handover_reset.py).
+
+    qvel slot of a hinge = its qpos slot minus one (the free joint takes 7 qpos but
+    6 qvel; every passive_* joint here is a 1-dof hinge). The first version used
+    col - 7 and wrote the joint velocities over the root's own 6 slots: the handover
+    envs started at N(0, 2) root velocities. Caught by the verify script, 2026-12-14.
+    """
+    if env_ids is None or len(env_ids) == 0 or prob <= 0.0:
+        return
+    dev = env.device
+    env_ids = env_ids.to(dev, dtype=torch.long)
+    take = torch.rand(len(env_ids), device=dev) < prob
+    ids = env_ids[take]
+    n = len(ids)
+    if n == 0:
+        return
+    asset: Entity = env.scene[asset_cfg.name]
+    servo_ids = _servo_joint_ids(env, asset)
+    cols = torch.tensor([7 + j for j in servo_ids], device=dev, dtype=torch.long)
+    vcols = cols - 1                      # qvel: free joint = 7 qpos / 6 qvel → hinge slot = qpos slot - 1
+    _nv, _nq = env.sim.data.qvel.shape[1], env.sim.data.qpos.shape[1]
+    assert _nv == _nq - 1 and _nv == 6 + len(asset.joint_names), (
+        "qvel layout changed (non-hinge joints?): nv=%d nq=%d" % (_nv, _nq))
+    ns = len(servo_ids)
+
+    # ---- recorded pool, loaded once per process ----
+    global _HANDOVER_STATE_POOL
+    pool = None
+    if states_file:
+        import os as _os
+        key = "%s|%d" % (states_file, int(_os.path.getmtime(states_file)))   # file regenerated → reload
+        if key not in _HANDOVER_STATE_POOL:
+            import json as _json
+            from pathlib import Path as _Path     # mdp.py module level has no Path import
+            entries = _json.loads(_Path(states_file).read_text(encoding="utf-8"))
+            g = torch.tensor([e["gravity"] for e in entries], dtype=torch.float32, device=dev)
+            g = g / g.norm(dim=1, keepdim=True).clamp(min=1e-9)
+            j = torch.tensor([e["joints"] for e in entries], dtype=torch.float32, device=dev)
+            a = torch.tensor([e["last"] for e in entries], dtype=torch.float32, device=dev)
+            d = (torch.tensor([e["qd"] for e in entries], dtype=torch.float32, device=dev)
+                 if all("qd" in e for e in entries) else torch.zeros_like(a))
+            r = (torch.tensor([[e["rate_fwd"], e["rate_lat"]] for e in entries], dtype=torch.float32, device=dev)
+                 if all("rate_fwd" in e for e in entries) else torch.zeros(len(entries), 2, device=dev))
+            z = (torch.tensor([e["z"] for e in entries], dtype=torch.float32, device=dev)
+                 if all("z" in e for e in entries) else torch.full((len(entries),), float("nan"), device=dev))
+            _HANDOVER_STATE_POOL[key] = (g, j, a, d, r, z)
+        pool = _HANDOVER_STATE_POOL[key]
+    use_real = torch.zeros(n, dtype=torch.bool, device=dev)
+    idx = None
+    if pool is not None:
+        use_real = torch.rand(n, device=dev) < real_frac
+        nr = int(use_real.sum().item())
+        idx = torch.randint(pool[0].shape[0], (nr,), device=dev)
+    npar = n - nr
+
+    # ---- gravity in the trunk frame: gx > 0 is a forward lean ----
+    g = torch.zeros(n, 3, device=dev)
+    if pool is not None and nr > 0:
+        g[use_real] = pool[0][idx]
+    if npar > 0:
+        lean_fwd_max = math.radians(lean_fwd_max_deg)
+        lean_lat_max = math.radians(lean_lat_max_deg)
+        fwd = torch.where(
+            torch.rand(npar, device=dev) < 0.7,
+            torch.rand(npar, device=dev) * lean_fwd_max,
+            -torch.rand(npar, device=dev) * math.radians(2.0),
+        )
+        lat = (torch.rand(npar, device=dev) * 2 - 1) * lean_lat_max
+        gp = torch.stack([fwd.sin(), lat.sin(), torch.zeros(npar, device=dev)], dim=1)
+        gp[:, 2] = -torch.sqrt((1.0 - fwd.sin() ** 2 - lat.sin() ** 2).clamp(min=0.05))
+        g[~use_real] = gp
+
+    # ---- orientation: the minimal rotation R with Rᵀ·[0,0,-1] = g, then a random yaw ----
+    ang = torch.acos(torch.clamp(-g[:, 2], -1.0, 1.0))
+    axis = torch.cross(g, torch.stack([g.new_zeros(n), g.new_zeros(n), g.new_full((n,), -1.0)], dim=1), dim=1)
+    s = axis.norm(dim=1)
+    q = torch.zeros(n, 4, device=dev)
+    q[:, 0] = torch.cos(ang * 0.5)
+    ok = s >= 1e-9
+    q[ok, 1:] = (axis[ok] / s[ok].unsqueeze(1)) * torch.sin(ang[ok] * 0.5).unsqueeze(1)
+    yaw = torch.rand(n, device=dev) * 2 * math.pi - math.pi
+    qy = torch.stack([torch.cos(yaw * 0.5), torch.zeros(n, device=dev), torch.zeros(n, device=dev), torch.sin(yaw * 0.5)], dim=1)
+    w1, x1, y1, z1 = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    w2, x2, y2, z2 = qy[:, 0], qy[:, 1], qy[:, 2], qy[:, 3]
+    q = torch.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                     w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], dim=1)
+    q = q / q.norm(dim=1, keepdim=True).clamp(min=1e-9)
+
+    # ---- joints and the fed-back previous action ----
+    home = asset.data.default_joint_pos[0, servo_ids].to(torch.float32)
+    jt = home.unsqueeze(0) + torch.randn(n, ns, device=dev) * joint_noise_std
+    act = torch.zeros(n, ns, device=dev)
+    leg = torch.tensor([0, 1, 2, 3, 4, 9, 10, 11, 12, 13], device=dev, dtype=torch.long)
+    if pool is not None and nr > 0:
+        jt[use_real] = pool[1][idx] + torch.randn(nr, pool[1].shape[1], device=dev) * joint_noise_std
+        act[use_real] = pool[2][idx] * (0.7 + 0.6 * torch.rand(nr, 1, device=dev))
+    if npar > 0:
+        rnd = (torch.rand(npar, len(leg), device=dev) * 2 - 1) * last_leg_max
+        a_par = act[~use_real].clone()
+        a_par[:, leg] = rnd
+        act[~use_real] = a_par
+    lim = getattr(asset.data, "soft_joint_pos_limits", None)
+    if lim is not None:
+        lim = lim[0, servo_ids].to(torch.float32)
+        jt = torch.maximum(torch.minimum(jt, lim[:, 1] - 0.02), lim[:, 0] + 0.02)
+    else:
+        jt = torch.clamp(jt, -1.5, 1.5)
+
+    # ---- root pose and velocity ----
+    z = torch.rand(n, device=dev) * (z_max - z_min) + z_min
+    if pool is not None and nr > 0 and bool(torch.isfinite(pool[5]).all()):
+        # recorded pose: the root height at which the lower foot just touches the ground
+        z[use_real] = pool[5][idx] + (torch.rand(nr, device=dev) * 2 - 1) * 0.003
+    env.sim.data.qpos[ids, 2] = z + _env_origin_z(env, ids)
+    env.sim.data.qpos[ids, 3:7] = q
+    one = torch.stack([torch.ones(n, device=dev), torch.zeros(n, device=dev), torch.zeros(n, device=dev)], dim=1)
+    fwd_w = quat_apply(q, one)                       # heading = body x̂ in world
+    fwd_xy = fwd_w[:, :2] / fwd_w[:, :2].norm(dim=1, keepdim=True).clamp(min=1e-6)
+    v = torch.rand(n, device=dev) * (v_fwd_max - v_fwd_min) + v_fwd_min
+    env.sim.data.qvel[ids, 0:2] = fwd_xy * v.unsqueeze(1)
+    env.sim.data.qvel[ids, 2] = 0.0
+    rate = torch.deg2rad(torch.rand(n, device=dev) * (pitch_rate_max_deg - pitch_rate_min_deg) + pitch_rate_min_deg)
+    roll = torch.deg2rad((torch.rand(n, device=dev) * 2 - 1) * roll_rate_max_deg)
+    qd = (torch.randn(n, ns, device=dev) * qd_std).clamp(-3 * qd_std, 3 * qd_std)
+    if pool is not None and nr > 0:
+        sc = 0.8 + 0.45 * torch.rand(nr, 1, device=dev)
+        rate[use_real] = torch.deg2rad(pool[4][idx, 0] * sc[:, 0])
+        roll[use_real] = -torch.deg2rad(pool[4][idx, 1] * sc[:, 0])
+        qd[use_real] = pool[3][idx] * sc
+    om_b = torch.stack([roll, rate, torch.zeros(n, device=dev)], dim=1)
+    env.sim.data.qvel[ids, 3:6] = quat_apply(q, om_b)    # body rates → world
+    env.sim.data.qvel[ids.unsqueeze(1), vcols.unsqueeze(0)] = qd
+    env.sim.data.qpos[ids.unsqueeze(1), cols.unsqueeze(0)] = jt
+    # The observation's last_action is the action manager's buffer — the same slot
+    # walk's raw output occupies on the robot at the instant of the handover. But
+    # reset() zeroes that buffer AFTER the reset events, so stash and write back from
+    # a wrapper around action_manager.reset (see docstring).
+    am = env.action_manager
+    assert am._action.shape[1] == ns, (tuple(am._action.shape), ns)
+    st = env.__dict__.setdefault("_handover_action", {})
+    if not st:
+        st["act"] = torch.zeros_like(am._action)
+        st["mask"] = torch.zeros(env.num_envs, dtype=torch.bool, device=dev)
+
+        def _reset_with_handover(env_ids=None, _orig=am.reset, _am=am, _st=st):
+            out = _orig(env_ids=env_ids)
+            m = _st["mask"]
+            _am._action[m] = _st["act"][m]
+            _am._prev_action[m] = _st["act"][m]
+            _am._prev_prev_action[m] = _st["act"][m]
+            return out
+
+        am.reset = _reset_with_handover
+    st["mask"][env_ids] = False           # their buffers are about to be zeroed anyway
+    st["mask"][ids] = True
+    st["act"][ids] = act.to(st["act"].dtype)
+
+
 def set_random_ground_state(
     env: ManagerBasedRlEnv,
     env_ids: torch.Tensor,

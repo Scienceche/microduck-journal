@@ -9,6 +9,8 @@
   - 每个存点评完顺手刷新日志第八节的候选表(patch_journal_sec8.py, 可重复执行)。
 先做的参照: 在役件噪声维补齐(队列3 首步只跑了 1/6)、r17n_500(只做噪声随机化的那一训)噪声维补齐。
 进度 q4.log; 每存点 q4_<存点>.log。只读训练目录。
+2026-12-14 09:25 (patch_queue4_run17s.py): 加 run17s (交接态重置池那条线, 排最前); 每个候选先过两道行为门 —— 真机输入开环翻转
+(handover_openloop_cand.py) 和交接电池 (verify_handover_reset.py VERIFY_HO_ONNX, 三种噪声); run17q / run17r 已停, 只留盘上有的存点。
 """
 import json
 import os
@@ -27,7 +29,8 @@ RUNS = {
     "r17m": LOGS / "2026-12-14_03-40-42_microduck_stand",
     "r17q": LOGS / "2026-12-14_06-08-19_microduck_stand",
     "r17k": LOGS / "2026-12-14_03-18-34_microduck_stand",      # 已停, 只有 250/500/750/1000
-    "r17r": LOGS / "2026-12-14_07-35-14_microduck_stand",   # 07:35 起: r17n@500 热启动 + 增益/延迟/噪声三维随机化 (launch_run17r.py)
+    "r17r": LOGS / "2026-12-14_07-35-14_microduck_stand",   # 07:35 起: r17n@500 热启动 + 增益/延迟/噪声三维随机化 (launch_run17r.py); 09:05 停在 831 迭代
+    "r17s": LOGS / "2026-12-14_09-20-28_microduck_stand",   # run17s (launch_run17s.py): r17n@500 热启动 + 交接态重置池 + 动作变化率惩罚固定
 }
 DEPLOYED_CKPT = LOGS / "2026-12-01_00-18-11_microduck_stand" / "model_750.pt"
 NOISE_VARIANTS = [                                                 # 与 stand_slot_verdict.NOISE_VARIANTS 保持一致
@@ -36,10 +39,9 @@ NOISE_VARIANTS = [                                                 # 与 stand_s
 ]
 # (run, 迭代) —— 按出现时间排。2026-12-14 07:50 调整: r17m_500 在噪声维比 r17m_250 更差 (σ2.5 链摔 58/56% vs 48/52%)
 # → "只做增益/延迟"这一类不会靠迭代数自己变得不怕噪声, 对照线的后续存点降到最低优先 (放最后)。
-ORDER = [("r17q", 500), ("r17r", 250), ("r17q", 750), ("r17r", 500), ("r17q", 1000), ("r17r", 750), ("r17q", 1250),
-         ("r17r", 1000), ("r17q", 1500), ("r17r", 1250), ("r17q", 1750), ("r17r", 1500), ("r17q", 2000), ("r17r", 1750),
-         ("r17q", 2250), ("r17r", 2000), ("r17q", 2500), ("r17r", 2250), ("r17q", 2750), ("r17r", 2500), ("r17q", 3000),
-         ("r17r", 2750), ("r17r", 3000), ("r17m", 750), ("r17m", 1000), ("r17m", 1250), ("r17m", 1500)]
+# 2026-12-14 09:25 调整: run17s (交接态重置池, 主线) 排最前; run17q 停在 1233 迭代、run17r 停在 831 迭代 → 只留盘上有的存点。
+ORDER = [("r17s", 250), ("r17s", 500), ("r17s", 750), ("r17s", 1000), ("r17s", 1250), ("r17s", 1500),
+         ("r17q", 750), ("r17r", 500), ("r17q", 1000), ("r17r", 750), ("r17m", 750), ("r17m", 1000), ("r17m", 1250), ("r17m", 1500)]
 ENV = {**os.environ, "PYTHONPATH": r"E:\duck_work\microduck_rl\src;E:\duck_work\bam", "PYTHONUTF8": "1"}
 MASTER = DF / "q4.log"
 
@@ -92,6 +94,37 @@ def summarize(stem, onnx, ckpt, lg):
     sh([PY, str(DF / "patch_journal_sec8.py")], lg)                 # 刷新日志第八节候选表(可重复执行)
 
 
+# ---- run17s 的两道行为门 (2026-12-14 09:25): 每个候选都跑, 结果写 q4.log ----
+#   真机输入开环: decel_fall/handover_openloop_cand.py —— 8 次真机摔的交接输入上翻转几次 (在役件 8/8; 门 ≤ 1/8)
+#   交接电池:     decel_fall/verify_handover_reset.py VERIFY_HO_ONNX —— 256 env 从交接态出发 1.5 s 的摔率 / 翻转率, 三种噪声各一遍
+BASELINE = {"训练噪声": "13.3/61.3/0.56", "有色σ4": "8.2/55.1/0.52", "无额外噪声": "2.0/47.7/0.49"}   # 在役件: 摔% / 翻转% / 抖动中位
+
+
+def handover_checks(stem, onnx, lg):
+    rc = sh([PY, str(DF / "handover_openloop_cand.py")], lg)
+    try:
+        j = json.loads((DF / "handover_openloop_cand.json").read_text(encoding="utf-8"))
+        f, n = j["models"][stem]["减速摔"], j["models"][stem]["没摔"]
+        log("%s 真机输入开环: 摔的 %d/%d 翻转 (在役件 8/8; 门 ≤1/8 → %s), 抖动中位 摔 %.2f / 没摔 %.2f; 没摔的 %d/%d 翻转" % (
+            stem, f["flip"], f["n"], "过" if f["flip"] <= 1 else "未过", f["chat"], n["chat"], n["flip"], n["n"]))
+    except Exception as e:
+        log("%s 真机输入开环: 读结果失败 %r (rc=%d)" % (stem, e, rc))
+    for jv, tag in (("1.0,8.0,0.005,0.25", "训练噪声"), ("4.0,4.0,0.15,0.15", "有色σ4"), ("", "无额外噪声")):
+        gpu_wait(stem)
+        jt = "-".join(jv.split(",")[:2]) if jv else "base"
+        env2 = {**ENV, "VERIFY_HO_PROB": "1.0", "VERIFY_HO_N": "256", "VERIFY_HO_JV": jv, "VERIFY_HO_ONNX": str(onnx)}
+        with open(lg, "a", encoding="utf-8") as f:
+            f.write("\n===== 交接电池 %s\n" % tag)
+            f.flush()
+            r = subprocess.run([PY, str(DF / "verify_handover_reset.py")], cwd=str(DF), env=env2, stdout=f, stderr=subprocess.STDOUT)
+        try:
+            b = json.loads((DF / ("handover_battery_%s_%s_1_256.json" % (stem, jt))).read_text(encoding="utf-8"))["battery_交接态"]
+            log("%s 交接电池[%s]: 摔 %.1f%% 翻转 %.1f%% 抖动中位 %.3f 最大倾角中位 %.1f° (在役件 摔/翻转/抖动 %s)" % (
+                stem, tag, b["fell_pct"], b["chat_flip_pct"], b["chat_p50"], b["max_tilt_p50"], BASELINE[tag]))
+        except Exception as e:
+            log("%s 交接电池[%s]: 读结果失败 %r (rc=%s)" % (stem, tag, e, r.returncode))
+
+
 def evaluate(stem, run, it):
     ckpt = RUNS[run] / ("model_%d.pt" % it)
     onnx = CAND / (stem + ".onnx")
@@ -102,6 +135,7 @@ def evaluate(stem, run, it):
         if rc or not Path(onnx).is_file():
             log("%s 导出失败 rc=%d" % (stem, rc))
             return
+    handover_checks(stem, onnx, lg)
     rc = 1
     for attempt in range(4):                      # 探针失败(OOM 等)重试: loop_probe 沿用已完成的变体, 从断点续跑
         rc = sh([PY, str(DF / "stand_slot_verdict.py"), "probe", "--onnx", str(onnx), "--ckpt", str(ckpt)], lg)
@@ -180,7 +214,7 @@ def main():
         log("r17n_500 噪声维 %d/6: 链摔max %s 接手max %s 抖动max %s" % (n.get("n_variants", 0), n.get("chain_max_pct"), n.get("cap_max_pct"), n.get("chatter_max")))
     sh([PY, str(DF / "patch_journal_sec8.py")], lg)
     npass = 0
-    DEADLINE = time.time() + 11 * 3600             # 到 17:00 左右为止; 训练预计 13:00 跑完
+    DEADLINE = time.time() + 14 * 3600             # 启动后 14 小时为止 (2026-12-14 09:25: run17s 约 2-3 h, 之后队列把能评的评完)
     while time.time() < DEADLINE:                  # 多轮扫描: 上一轮没评完(探针中途失败/存点当时还没出)的, 下一轮补
         npass += 1
         pending = 0

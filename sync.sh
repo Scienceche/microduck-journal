@@ -69,6 +69,8 @@ done
 # 减速摔专项（2026-12-14 加：decel_fall 的诊断/探针/队列/回放脚本 + run17 系列启动脚本，12-14 记录 §6–§8 引用的都在这）
 mkdir -p tools/decel_fall
 cp -f E:/duck_work/decel_fall/*.py tools/decel_fall/ 2>/dev/null
+# run17s 的输入件: 真机交接状态池 (12-14 记录 §8.15; make_handover_states.py + handover_pool_calib.py 生成)
+cp -f E:/duck_work/handover_states.json tools/decel_fall/ 2>/dev/null
 for f in E:/duck_work/launch_run17*.py; do
     [ -f "$f" ] && cp -f "$f" tools/eval/
 done

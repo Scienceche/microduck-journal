@@ -824,6 +824,39 @@ def make_microduck_standup_env_cfg(
         )
         print("[mdp] run16: set_recorded_state active, pool=%s prob=%s" % (
             _stuck_states, os.environ.get("MICRODUCK_STUCK_PROB", "0.30")))
+    # 2026-12-14 run17s: "松杆交接态"起始分布 (证据链: decel_fall/handover_openloop_cand.py, 调试记录 §8.13)。
+    # 真机上摔的松杆都发生在"躯干前倾 + 迈步中"时交接; 站立网络对这种输入逐帧翻转, 而训练里从没给过它这种起点
+    # (站立桶是直立零速或后向推)。MICRODUCK_HANDOVER_PROB=<0..1> 才启用; MICRODUCK_HANDOVER_STATES 指向真机交接状态池
+    # (make_handover_states.py: 真机松杆那一拍的 关节角 + 重力 + walk 上一拍动作)。
+    # 挂在 set_ground_state / set_recorded_state 之后 (事件按 dict 顺序执行, 只覆写采样子集)。不设时完全不生效。
+    _handover_prob = float(os.environ.get("MICRODUCK_HANDOVER_PROB", "0") or 0)
+    if _handover_prob > 0:
+        _ev = os.environ
+        _hv = (float(_ev.get("MICRODUCK_HANDOVER_VMIN", "0.05")), float(_ev.get("MICRODUCK_HANDOVER_VMAX", "0.60")))
+        _hl = float(_ev.get("MICRODUCK_HANDOVER_LEAN", "10"))
+        _hr = float(_ev.get("MICRODUCK_HANDOVER_RATE", "30"))     # 2026-12-14: 15 → 30 (真机交接帧前倾变化率 p95 = +30 °/s)
+        _hq = float(_ev.get("MICRODUCK_HANDOVER_QDSTD", "1.0"))
+        _hrmin = float(_ev.get("MICRODUCK_HANDOVER_RMIN", "-25"))
+        _hrroll = float(_ev.get("MICRODUCK_HANDOVER_RROLL", "30"))
+        cfg.events["set_handover_state"] = EventTermCfg(
+            func=microduck_mdp.set_handover_state,
+            mode="reset",
+            params={
+                "prob": _handover_prob,
+                "states_file": _ev.get("MICRODUCK_HANDOVER_STATES", ""),
+                "real_frac": float(_ev.get("MICRODUCK_HANDOVER_REAL_FRAC", "0.7")),
+                "v_fwd_min": _hv[0],
+                "v_fwd_max": _hv[1],
+                "lean_fwd_max_deg": _hl,
+                "pitch_rate_max_deg": _hr,
+                "pitch_rate_min_deg": _hrmin,
+                "roll_rate_max_deg": _hrroll,
+                "qd_std": _hq,
+                "last_leg_max": float(_ev.get("MICRODUCK_HANDOVER_LAST", "0.7")),
+            },
+        )
+        print("[mdp] run17s: set_handover_state active, prob=%g states=%s v=[%g,%g] lean<=%g deg pitch_rate=[%g,%g] roll_rate<=%g deg/s qd_std=%g" % (
+            _handover_prob, _ev.get("MICRODUCK_HANDOVER_STATES", ""), _hv[0], _hv[1], _hl, _hrmin, _hr, _hrroll, _hq))
 
 
     if ENABLE_VELOCITY_PUSHES:
@@ -1060,6 +1093,14 @@ def make_microduck_standup_env_cfg(
             ],
         },
     )
+    # 2026-12-14 run17s: 动作变化率惩罚从第 0 拍就压住 (证据链同上: 翻转 = 逐拍大幅变号)。
+    # MICRODUCK_ACTION_RATE_FIXED="-0.6": 把上面的 -0.1→-1.0 斜坡换成常数; 不设则与以前完全相同。
+    _arf = os.environ.get("MICRODUCK_ACTION_RATE_FIXED", "")
+    if _arf:
+        _w = float(_arf)
+        cfg.curriculum["action_rate_weight"].params["weight_stages"] = [{"step": 0, "weight": _w}]
+        cfg.rewards["action_rate_l2"].weight = _w
+        print("[mdp] run17s: action_rate_l2 weight fixed at %g from step 0 (curriculum ramp replaced)" % _w)
 
     # Smoothness-polish curricula — introduce the anti-violence terms only
     # AFTER the recovery skills exist. ground_state_mix finishes ramping the
