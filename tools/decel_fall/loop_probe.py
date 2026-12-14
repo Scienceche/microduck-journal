@@ -15,6 +15,7 @@
             ② 接手包线 + 交接链摔率 (decel_capture_gate.run 原样)
 真机参照写在 REAL 里。只读仿真, 不改任何训练文件。
 """
+import copy
 import dataclasses
 import json
 import sys
@@ -45,6 +46,7 @@ REAL_HANDOVER = "交接后0.5s |Δa|: 没摔 0.19-0.24 / 摔 0.70-0.88; 164 次�
 VSCALE = [1.0]   # 用列表包一层, 供子类读取
 ONNX = [None]    # 候选 stand 策略 ONNX; None = 在役部署包
 STEM = ["deployed"]
+DEFAULT_ACT_LAG = (3, 6)   # 训练默认的执行器动作延迟 (物理步); 2026-12-14 10:24 起 build_env_over 拿它断言"没请求延迟的变体不能带延迟"
 JV = [0.0]      # 速度观测白噪声 std(rad/s), 变体参数 jv 设置; 训练自带噪声是 ±0.25 均匀
 OUTAU = [0.0]   # 速度观测噪声的 AR(1) 相关时间(s); 0 = 白噪声 (2026-12-14)
 GV = [0.0]       # 重力向量观测白噪声 std (2026-12-14, 变体参数 gv); 0 = 不加
@@ -55,6 +57,9 @@ def build_env_over(num_envs, device, seed, jv_lag=None, act_lag=None, kp=None, q
     """与 velstand_bench.build_env 相同, 仅多三处覆盖 (None = 不改)。"""
     cfg = vb.make_microduck_velstand_env_cfg(play=False, rough=False)
     cfg = vb.make_backlash_variant(cfg, vb.MICRODUCK_ALLCOLLISIONS_BACKLASH_ROBOT_CFG)
+    # 2026-12-14 10:24: 下面的覆盖一律只动这一份拷贝。原来的写法里 `art.actuators = new` 改到的是各次建环境共用的机器人配置对象,
+    # 带指令延迟的变体跑过之后, 同一进程里后面的变体都继承了 (12, 12) 的延迟 —— 候选的"噪声维"因此全是在多带 12 步延迟下测的。
+    cfg = copy.deepcopy(cfg)
     cfg.scene.num_envs = num_envs
     cfg.seed = seed
     cfg.episode_length_s = 1e5
@@ -116,6 +121,11 @@ def build_env_over(num_envs, device, seed, jv_lag=None, act_lag=None, kp=None, q
                fric=tuple(round(float(x), 3) for x in cfg.events["randomize_joint_friction"].params["scale_range"])
                if "randomize_joint_friction" in cfg.events else None,
                act_lag=(getattr(a0.cfg, "delay_min_lag", None), getattr(a0.cfg, "delay_max_lag", None)))
+    # 落盘核对升级成断言: 生效参数必须就是请求的 (没请求 = 训练默认)。已发生一次静默泄漏, 不能再靠人眼看日志。
+    want_lag = tuple(int(v) for v in act_lag) if act_lag is not None else DEFAULT_ACT_LAG
+    assert tuple(eff["act_lag"]) == want_lag, "执行器延迟没按请求生效: 要 %s, 实际 %s (%s)" % (want_lag, eff["act_lag"], eff)
+    if kp is not None:
+        assert abs(float(eff["kp"]) - float(kp)) < 1e-5, "舵机增益没按请求生效: 要 %s, 实际 %s" % (kp, eff)
     return env, eff
 
 
