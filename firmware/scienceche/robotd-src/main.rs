@@ -1951,6 +1951,10 @@ const STANDING_DWELL_ENV: &str = "ROBOTD_STANDING_DWELL_TICKS";
 /// Unset, blank or `0` is no gate.
 const STANDING_DWELL_ACTION_MAX_ENV: &str = "ROBOTD_STANDING_DWELL_ACTION_MAX";
 
+/// Environment key for the standing dwell's lean gate, in degrees: past the dwell, walk keeps
+/// driving until the trunk is within this of plumb on both axes. Unset, blank or `0` is no gate.
+const STANDING_DWELL_TILT_DEG_ENV: &str = "ROBOTD_STANDING_DWELL_TILT_DEG";
+
 /// The standing dwell asked for by [`STANDING_DWELL_ENV`]: `None` when unset, blank, or not a
 /// non-negative integer. A typo is reported by the caller and treated as off — it must never
 /// become a guess about when a robot changes networks.
@@ -1973,6 +1977,11 @@ fn parse_standing_dwell_action_max(raw: &str) -> Option<f32> {
     raw.parse::<f32>()
         .ok()
         .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// The lean gate asked for by [`STANDING_DWELL_TILT_DEG_ENV`], read like the action gate.
+fn parse_standing_dwell_tilt_deg(raw: &str) -> Option<f32> {
+    parse_standing_dwell_action_max(raw)
 }
 
 fn try_controller(
@@ -2054,10 +2063,20 @@ fn try_controller(
                     );
                 }
                 controller.set_standing_dwell_action_max(gate.unwrap_or(0.0));
+                let raw_tilt = std::env::var(STANDING_DWELL_TILT_DEG_ENV).unwrap_or_default();
+                let tilt = parse_standing_dwell_tilt_deg(&raw_tilt);
+                if tilt.is_none() && !raw_tilt.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_tilt,
+                        "standing dwell lean gate: not a non-negative number of degrees; using none"
+                    );
+                }
+                controller.set_standing_dwell_tilt_deg(tilt.unwrap_or(0.0));
                 tracing::warn!(
                     standing_dwell_ticks = controller.standing_dwell_ticks(),
                     standing_dwell_action_max = controller.standing_dwell_action_max(),
-                    "standing dwell: walk keeps a centred stick this many ticks before stand takes over (0 = prototype rule); action gate: walk's largest leg action must be at or under this (0 = none)"
+                    standing_dwell_tilt_deg = controller.standing_dwell_tilt_deg(),
+                    "standing dwell: walk keeps a centred stick this many ticks before stand takes over (0 = prototype rule); action gate: walk's largest leg action must be at or under this (0 = none); lean gate: trunk must be within this many degrees of plumb on both axes (0 = none)"
                 );
                 Ok(Some(controller))
             }

@@ -22,6 +22,10 @@ HOME_S = np.array([0, -0.0873, -0.3350, -0.0049, 0.3315, 0.3491, 0.3491, 0, 0, 0
 SKILLS = ("roulad", "kick", "ground", "sit", "pick", "spin", "swizzle", "crouch")
 LEGS = [2, 3, 4, 12, 13]
 KNEES = [3, 13]
+# 2026-12-14 08:50 更正: HOME_* 是训练序, 黑匣子 q/tg 是 wire 序 (嘴在 9, 右踝被截掉)。按 wire 槽取对应的训练序 HOME:
+#   wire 0..8 同训练序 0..8; wire 9 = 嘴 (不用); wire 10..13 = 右髋偏航/侧摆/俯仰/右膝 = 训练序 9..12。
+HOME_W_WIRE = HOME_W[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 12]]      # 第 9 位是嘴, 占位用训练序 9 的值, 不参与统计
+HOME_S_WIRE = HOME_S[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 12]]
 
 
 def q14(x):
@@ -34,7 +38,7 @@ def features(fs, i):
     qprev = q14(fs[i - 1].get("q"))
     if a_last is None or q is None or qprev is None:
         return None
-    a = a_last - HOME_W
+    a = a_last - HOME_W_WIRE
     dt = (fs[i]["wall"] - fs[i - 1]["wall"]) if fs[i].get("wall") and fs[i - 1].get("wall") else 0.06
     dt = dt if 0.03 < dt < 0.2 else 0.06
     qd = (q - qprev) / dt

@@ -40,6 +40,10 @@ OUT = Path(r"E:\duck_work\decel_fall")
 DEV = "cuda:0"
 HOME_S = np.array([0, -0.0873, -0.3350, -0.0049, 0.3315, 0.3491, 0.3491, 0, 0, 0, 0.0873, 0.3350, 0.0049, -0.3315])
 HOME_W = np.array([0, -0.0873, -0.4579, -0.0049, 0.453, 0.3491, 0.3491, 0, 0, 0, 0.0873, 0.4579, 0.0049, -0.453])
+# 2026-12-14 08:55 更正: HOME_* 是训练序, 黑匣子 q/tg 是 wire 序 (嘴在 9, 右踝被截掉)。按 wire 槽取对应的训练序 HOME:
+#   wire 0..8 = 训练序 0..8; wire 9 = 嘴 (不用); wire 10..13 = 右髋偏航/侧摆/俯仰/右膝 = 训练序 9..12。
+HOME_W_WIRE = HOME_W[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 12]]
+HOME_S_WIRE = HOME_S[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 12]]
 SKILLS = ("roulad", "kick", "ground", "sit", "pick", "spin", "swizzle", "crouch")
 # 黑匣子 wire 序 → 训练序: [0..4]=左腿, [5..8]=颈头, [9]=嘴(丢), [10..13]=右髋偏航/侧摆/俯仰/右膝, 右踝缺
 BB2TR = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 10: 9, 11: 10, 12: 11, 13: 12}
@@ -71,10 +75,10 @@ def load_handovers():
                     break
             cls = "技能" if skill else ("减速摔" if fell else "没摔")
             # 交接后 0.5s 的目标抖动(真机, 同 60ms 口径)
-            acts = [np.array(fs[i + k]["tg"]) - HOME_S for k in range(9)
+            acts = [np.array(fs[i + k]["tg"]) - HOME_S_WIRE for k in range(9)
                     if i + k < len(fs) and len(fs[i + k].get("tg") or []) == 14 and not any(s in str(fs[i + k].get("policy") or "") for s in SKILLS)]
             d = float(np.mean(np.abs(np.diff(np.array(acts), axis=0))[:, LEG])) if len(acts) > 2 else float("nan")
-            hs.append(dict(ev=p.name, i=i, cls=cls, q=np.array(q), qd=qd, a_raw=np.array(tg) - HOME_W, dt=dt,
+            hs.append(dict(ev=p.name, i=i, cls=cls, q=np.array(q), qd=qd, a_raw=np.array(tg) - HOME_W_WIRE, dt=dt,
                            tilt=fs[i]["tilt"], gx=fs[i]["gx"], gy=fs[i]["gy"], vmin=fs[i]["V_min"],
                            tilt_prev=fs[i - 1]["tilt"] if fs[i - 1].get("tilt") is not None else None, dt_frame=dt,
                            real_fell=fell, real_t_fall=t_fall, real_dpost=d))

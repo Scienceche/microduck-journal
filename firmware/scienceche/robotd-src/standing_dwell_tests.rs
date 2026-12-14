@@ -43,3 +43,23 @@ fn gate_rejects_what_cannot_be_meant() {
         assert_eq!(parse_standing_dwell_action_max(raw), None, "{raw:?}");
     }
 }
+
+#[test]
+fn lean_gate_unset_or_blank_is_no_lean_gate_and_zero_is_no_lean_gate() {
+    assert_eq!(parse_standing_dwell_tilt_deg(""), None);
+    assert_eq!(parse_standing_dwell_tilt_deg("  "), None);
+    assert_eq!(parse_standing_dwell_tilt_deg("0"), Some(0.0));
+}
+
+#[test]
+fn lean_gate_takes_a_plain_non_negative_number_of_degrees() {
+    assert_eq!(parse_standing_dwell_tilt_deg("3"), Some(3.0));
+    assert_eq!(parse_standing_dwell_tilt_deg(" 2.5 "), Some(2.5));
+}
+
+#[test]
+fn lean_gate_rejects_what_cannot_be_meant() {
+    for raw in ["-3", "NaN", "inf", "-inf", "3deg", "big", "1e400"] {
+        assert_eq!(parse_standing_dwell_tilt_deg(raw), None, "{raw:?}");
+    }
+}
