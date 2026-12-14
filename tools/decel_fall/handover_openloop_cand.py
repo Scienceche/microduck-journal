@@ -176,7 +176,7 @@ def main():
         line("反事实: 第0帧上一拍=0", z)
         r0 = run(net, hs, vel_on=False, gyro_on=False)
         line("稳健性: 速度/陀螺置 0", r0)
-        res[name] = {c: dict(n=len([x for x in r if x["cls"] == c]), a0=med([x["a0"] for x in r if x["cls"] == c]),
+        res[name] = {c: dict(n=len([x for x in r if x["cls"] == c]), a0=med([x["a0"] for x in r if x["cls"] == c]), amax=med([x["amax"] for x in r if x["cls"] == c]),
                              chat=med([x["chat"] for x in r if x["cls"] == c]), flip=int(sum(x["chat"] > FLIP for x in r if x["cls"] == c)),
                              chat_zerolast=med([x["chat"] for x in z if x["cls"] == c]),
                              flip_zerolast=int(sum(x["chat"] > FLIP for x in z if x["cls"] == c)),

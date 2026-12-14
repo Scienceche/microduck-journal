@@ -27,8 +27,9 @@ def cand_table():
     files += sorted([("r17q", p) for p in VD.glob("verdict_r17q_*.json")], key=lambda t: int(t[1].stem.split("_")[-1]))
     files += sorted([("r17n", p) for p in VD.glob("verdict_r17n_*.json")], key=lambda t: int(t[1].stem.split("_")[-1]))
     files += sorted([("r17r", p) for p in VD.glob("verdict_r17r_*.json")], key=lambda t: int(t[1].stem.split("_")[-1]))
-    out = ["| 对象 | 环路变体 | 链摔最大 | 接手摔最大 | 静站抖动最大 | 噪声维 | 噪声·链摔/接手最大 | 回放(减速摔→仿真摔) | 起身 标称 / kp×2+延迟12 | 结论 |",
-           "|---|---|---|---|---|---|---|---|---|---|"]
+    files += sorted([("r17s", p) for p in VD.glob("verdict_r17s_*.json")], key=lambda t: int(t[1].stem.split("_")[-1]))
+    out = ["| 对象 | 环路变体 | 链摔最大 | 接手摔最大 | 静站抖动最大 | 噪声维 | 噪声·链摔/接手最大 | 回放(减速摔→仿真摔) | 起身 标称 / kp×2+延迟12 | 真机输入开环翻转（摔 8 次 / 没摔 96 次） | 交接电池·训练噪声 摔 / 翻转 | 结论 |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for tag, p in files:
         if not p.is_file():
             continue
@@ -37,11 +38,36 @@ def cand_table():
         rp, g = v.get("replay") or {}, v.get("getup") or {}
         gu = lambda c: ("—".join("%g" % x for x in g[c]["getup_success_pct"].values()) + " / 站 %.0f%%" % (g[c]["stand_end_pct"] or 0)) if c in g else "—"
         nz = lambda x: "—" if x is None else x
-        out.append("| %s | %d/7 | %s%% | %s%% | %s | %d/6 | %s%% / %s%% | %s%% | %s / %s | %s |" % (
+        stem = tag if tag == "deployed" else "%s_%s" % (tag, p.stem.split("_")[-1])
+        ho_ol, ho_bat = handover_cells(stem)
+        out.append("| %s | %d/7 | %s%% | %s%% | %s | %d/6 | %s%% / %s%% | %s%% | %s / %s | %s | %s | %s |" % (
             tag + ("" if tag == "deployed" else "@" + p.stem.split("_")[-1]), pr.get("n_variants", 0), nz(pr.get("chain_max_pct")), nz(pr.get("cap_max_pct")),
             nz(pr.get("chatter_max")), pn.get("n_variants", 0), nz(pn.get("chain_max_pct")), nz(pn.get("cap_max_pct")),
-            nz(rp.get("max_decel_pct")), gu("nominal"), gu("kp2_lag12"), v.get("verdict")))
+            nz(rp.get("max_decel_pct")), gu("nominal"), gu("kp2_lag12"), ho_ol, ho_bat, v.get("verdict")))
     return "\n".join(out)
+
+
+def handover_cells(stem):
+    """两道行为门 (2026-12-14, §8.15 (7)): 真机输入开环翻转 (decel_fall/handover_openloop_cand.json) 与交接电池 (训练噪声; verify_handover_reset.py
+    VERIFY_HO_ONNX → handover_battery_<存点>_1.0-8.0_1_256.json; 在役件的基线文件名不同)。没跑过的显示 —。"""
+    def _load(p):
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        except Exception:
+            return {}
+    ol = _load(VD.parent / "handover_openloop_cand.json").get("models") or {}
+    m = ol.get(stem) or (ol.get("deployed(在役)") if stem == "deployed" else None)
+    try:
+        a = "%d/8 · %d/96" % (m["减速摔"]["flip"], m["没摔"]["flip"])
+    except Exception:
+        a = "—"
+    bf = VD.parent / ("verify_handover_reset_1.0-8.0_1_256.json" if stem == "deployed" else "handover_battery_%s_1.0-8.0_1_256.json" % stem)
+    b = _load(bf).get("battery_交接态")
+    try:
+        c = "%s%% / %s%%" % (b["fell_pct"], b["chat_flip_pct"])
+    except Exception:
+        c = "—"
+    return a, c
 
 
 def noise_table():
@@ -51,7 +77,10 @@ def noise_table():
                        ("r17n_500", "只做噪声随机化"), ("r17q_250", "三维·从在役权重"), ("r17q_500", "三维·从在役权重"),
                        ("r17q_750", "三维·从在役权重"), ("r17q_1000", "三维·从在役权重"),
                        ("r17r_250", "三维·从 r17n@500"), ("r17r_500", "三维·从 r17n@500"),
-                       ("r17r_750", "三维·从 r17n@500"), ("r17r_1000", "三维·从 r17n@500")):
+                       ("r17r_750", "三维·从 r17n@500"), ("r17r_1000", "三维·从 r17n@500"),
+                       ("r17s_250", "交接态重置池·从 r17n@500"), ("r17s_500", "交接态重置池·从 r17n@500"),
+                       ("r17s_750", "交接态重置池·从 r17n@500"), ("r17s_1000", "交接态重置池·从 r17n@500"),
+                       ("r17s_1250", "交接态重置池·从 r17n@500"), ("r17s_1500", "交接态重置池·从 r17n@500")):
         if (VD / ("verdict_%s.json" % stem)).is_file():
             cols.append(("%s<br>(%s)" % (stem, note), stem))
     vs = {c: (json.loads((VD / ("verdict_%s.json" % f)).read_text(encoding="utf-8")) if (VD / ("verdict_%s.json" % f)).is_file() else {}) for c, f in cols}
@@ -546,12 +575,12 @@ SEC814 = r"""### 8.14 08:40–08:50：固件 v3 = dwell + 动作闸门 + 躯干�
   它保证的是尽量不把"正在前倾"的鸭子交给 stand 槽。仿真里"松杆后 0.5 / 1.0 s 再切 → 0% 摔"是 32 env 的佐证，不是证明。
 """
 SEC8 = SEC8.replace("<!-- SEC8-END -->", "\n" + SEC814.rstrip("\n") + "\n<!-- SEC8-END -->")
-SEC815 = r"""### 8.15 08:55–09:40：训练侧新方案 run17s（交接态重置池）——环境自检抓到自己写的两处错；run17q / run17r 停；在役策略的交接基线
+SEC815 = r"""### 8.15 08:55–09:30：训练侧新方案 run17s（交接态重置池）——环境自检抓到自己写的两处错；run17q / run17r 停；在役策略的交接基线
 
 **(1) 重训线收口**：r17r_250 的仿真门 09:01 出结果——环路 7/7 变体链摔最高 66.7%、接手最高 66.7% → 未过；
 噪声维白噪声链摔最高 47.9%、接手最高 12.5% → 未过。至此 k / m / n / q / r 五条线的存点没有一个过得了环路门
 （n 线 r17n_500 在标称下 0/0，但增益 ×2 下 22.9/20.8%、延迟 12 步 87.5/79.2%），而且在同一批真机输入上都照样翻转 4–8/8（8.13 (3)）。
-**run17q 停在 1233 迭代（08:54；存点 250/500/750/1000 保留），run17r 停在 831 迭代（09:14 前后；存点 250/500/750 保留）**，卡让给 run17s。
+**run17q 停在 1233 迭代（08:54；存点 250/500/750/1000 保留），run17r 停在 831 迭代（09:17；存点 250/500/750 保留）**，卡让给 run17s。
 
 **(2) run17s 是什么**（`E:/duck_work/launch_run17s.py`；日志目录 `logs/rsl_rl/microduck_stand/2026-12-14_09-20-28_microduck_stand`；1500 迭代、每 250 存点）：
 - 热启动 r17n_500（噪声鲁棒性已在权重里），噪声随机化保持（AR(1) σ∈U(1,8) rad/s、τ∈U(5,250 ms)）；**不加**增益 / 延迟随机化。
@@ -604,7 +633,7 @@ SEC815 = r"""### 8.15 08:55–09:40：训练侧新方案 run17s（交接态重�
 - (b) **交接电池**：`verify_handover_reset.py`（`VERIFY_HO_ONNX=<候选>`）三种噪声下的摔率 / 翻转率，与 (5) 的表比；结果 `decel_fall/handover_battery_<存点>_<噪声>_1_256.json`。
 - (c) 仿真门照旧：环路 7 变体 + 白噪声 4 变体链摔 ≤5% / 接手 ≤10%、回放 ≤15%、起身两档 ≥70%。
 队列 4 现在对**每个**候选都先跑 (a)(b) 再跑 13 变体探针，结果写 `decel_fall/q4.log`；run17s 的存点排最前，run17q / run17r 只评盘上已有的存点。
-第一个跑完 (a) 的是 r17q_750：摔的 4/8 翻转（未过）。小瑕疵：09:22 那一轮 (b) 的结果文件名前缀写错（`verify_handover_reset_handover_battery_*.json`），09:30 已改，只影响 r17q_750 这一个存点的三条记录。
+第一个跑完 (a) 的是 r17q_750：摔的 4/8 翻转（未过）。小瑕疵：09:22 那一轮 (b) 的结果文件名前缀写错（`verify_handover_reset_handover_battery_*.json`），09:23 已改，只影响 r17q_750 这一个存点的三条记录。
 
 **(8) 如实预期**：
 - 交接态里只有姿态和重力是真机实测；关节速度、倾角变化率是 20 Hz 差商估的（噪声占大头），根线速度是随机数。它教给网络的是"从这样的分布出发别翻转、别摔"，不是复现那 104 次交接。
@@ -779,7 +808,7 @@ replace_line(
     r"  - 🔄 在训（12-14）：**run17s**（09:20 起，1500 迭代、每 250 存点；热启动 r17n@500；`E:\duck_work\launch_run17s.py`）—— **交接态重置池**：每次重置 25% 的 env 从"
     r"“真机松杆那一拍”出发（104 次真机交接的姿态 / 重力 / walk 上一拍动作 + 差商估的关节速度、倾角变化率、触地高度；根线速度 U(0.05, 0.6) m/s），"
     r"动作变化率惩罚从第 0 拍固定 −0.6，关节速度观测噪声 AR(1) σ∈U(1,8)·τ∈U(5,250 ms) 保持；不加增益 / 延迟随机化（启动证据见 12-14 记录 §8.15）。"
-    r"**已停**：run17k（06:07）、run17m（07:35）、run17q（08:54，1233 迭代）、run17r（09:14，831 迭代；r17r_250 环路门链摔 66.7% 未过）"
+    r"**已停**：run17k（06:07）、run17m（07:35）、run17q（08:54，1233 迭代）、run17r（09:17，831 迭代；r17r_250 环路门链摔 66.7% 未过）"
     r"—— k/m/n/q/r 的存点没有一个过得了环路门，在真机输入上都照样翻转 4–8/8。"
     r"**自动评测队列 4**：`E:\duck_work\decel_fall\queue4_eval.py`（等落盘 → 导 ONNX → **真机输入开环翻转 + 交接电池（三种噪声）** → 13 变体探针 → 两张表都过才回放 + 起身；"
     r"run17s 优先，run17q / run17r 只评盘上已有的存点；进度 `decel_fall\q4.log`）。run17p（阻尼维度）不启动。")

@@ -105,8 +105,9 @@ def handover_checks(stem, onnx, lg):
     try:
         j = json.loads((DF / "handover_openloop_cand.json").read_text(encoding="utf-8"))
         f, n = j["models"][stem]["减速摔"], j["models"][stem]["没摔"]
-        log("%s 真机输入开环: 摔的 %d/%d 翻转 (在役件 8/8; 门 ≤1/8 → %s), 抖动中位 摔 %.2f / 没摔 %.2f; 没摔的 %d/%d 翻转" % (
-            stem, f["flip"], f["n"], "过" if f["flip"] <= 1 else "未过", f["chat"], n["chat"], n["flip"], n["n"]))
+        log("%s 真机输入开环: 摔的 %d/%d 翻转 (在役件 8/8; 门 ≤1/8 → %s), 抖动中位 摔 %.2f / 没摔 %.2f, 9 帧 |a| 最大中位 摔 %.2f / 没摔 %.2f; 没摔的 %d/%d 翻转" % (
+            stem, f["flip"], f["n"], "过" if f["flip"] <= 1 else "未过", f["chat"], n["chat"], f.get("amax", float("nan")),
+            n.get("amax", float("nan")), n["flip"], n["n"]))
     except Exception as e:
         log("%s 真机输入开环: 读结果失败 %r (rc=%d)" % (stem, e, rc))
     for jv, tag in (("1.0,8.0,0.005,0.25", "训练噪声"), ("4.0,4.0,0.15,0.15", "有色σ4"), ("", "无额外噪声")):
@@ -196,7 +197,7 @@ def noise_done(stem):
 
 
 def main():
-    MASTER.write_text("=== 队列4 启动 %s ===\n" % time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+    log("=== 队列4 (重)启动 %s ===" % time.strftime("%Y-%m-%d %H:%M:%S"))   # 2026-12-14 09:33: 改成追加 (原来是 write_text 清空, 重启会抹掉历史)
     # 参照1: 在役件噪声维补齐(loop_probe 只认第一个位置参数 → 拼成一个; 已有行自动沿用)
     lg = DF / "q4_ref_noise.log"
     if not noise_done("deployed"):
