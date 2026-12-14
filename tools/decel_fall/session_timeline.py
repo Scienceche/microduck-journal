@@ -45,7 +45,7 @@ def sys_time(t):
 
 def cmd(f):
     c = (f.get("d") or {}).get("cmd")
-    return float(np.hypot(c[0], c[1])) if isinstance(c, (list, tuple)) and len(c) >= 2 else None
+    return float(np.sqrt(sum(x * x for x in c))) if isinstance(c, (list, tuple)) and len(c) >= 2 else None    # 全部分量 (含偏航 = 原地转向), 2026-12-15
 
 
 def main():

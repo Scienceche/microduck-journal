@@ -68,6 +68,13 @@ def load(dirs):
 
 
 def cmd_mag(f):
+    """指令大小 = 平移 (cmd[0], cmd[1]) 与偏航 (cmd[2], 原地转向) 的合范数。2026-12-15 02:00 之前只取前两个: 原地转向的推杆被当成"没推杆", 转向松手后的 walk → stand 交接 (固件同样会切) 整个漏数。"""
+    c = (f.get("d") or {}).get("cmd")
+    return float(np.sqrt(sum(float(x) * float(x) for x in c))) if isinstance(c, (list, tuple)) and len(c) >= 2 else None
+
+
+def planar(f):
+    """只有平移部分 (前后、左右) 的指令大小; 用来分辨这一推是不是"原地转向"。"""
     c = (f.get("d") or {}).get("cmd")
     return float(np.hypot(c[0], c[1])) if isinstance(c, (list, tuple)) and len(c) >= 2 else None
 
@@ -165,7 +172,9 @@ def main():
         while c < h and (cmd_mag(fs[c]) or 0.0) > BAND:
             c += 1
         pre = [cmd_mag(fs[x]) for x in range(max(0, h - 25), h) if cmd_mag(fs[x]) is not None and cmd_mag(fs[x]) > DRIVE]
-        cands.append(dict(h=h, push_s=push_s, c=c, pre_cmd=float(np.median(pre)) if pre else None))
+        _pl = [planar(fs[x]) for x in range(s0, k + 1) if drv[x] and planar(fs[x]) is not None]
+        cands.append(dict(h=h, push_s=push_s, c=c, pre_cmd=float(np.median(pre)) if pre else None,
+                          yaw_only=(bool(np.median(_pl) < DRIVE) if _pl else None)))     # 只有偏航指令的推杆 = 原地转向 (2026-12-15)
 
     # 第二遍: 每次交接的结局算到 1.5 s / 记录断开 / 下一次交接 为止
     rows = []
@@ -185,7 +194,7 @@ def main():
                  wall=fs[h]["wall"], fwd=lean(fs[h])[0], lat=lean(fs[h])[1], tilt_h=fs[h].get("tilt"),
                  fwd_pre_max=max(lean(fs[x])[0] for x in range(max(0, h - 5), h + 1)),
                  step_mean=float(step.mean()), step_max=float(step.max()), leg_amp=leg_amp(fs[h - 1]), v_rms=v_rms(fs[h - 1]),
-                 pre_cmd=cd["pre_cmd"], push_s=cd["push_s"],
+                 pre_cmd=cd["pre_cmd"], push_s=cd["push_s"], yaw_only=cd["yaw_only"],
                  centre_to_h=(fs[h]["wall"] - fs[cd["c"]]["wall"]) if (has_cmd and cd["c"] < h) else None,
                  win_s=(fs[e - 1]["wall"] - fs[h]["wall"]) if e > h else 0.0,
                  ended=("记录结束" if e >= n else "技能" if is_skill(e) else "下一次交接" if h_next == e
@@ -238,6 +247,11 @@ def main():
     print("交接后 1.5 s 内最大倾角 —— 全部 %d 次里 >30° ('栽一下') %d 次 = %.1f%%; 末了倒着 %d 次 = %.1f%%" % (
         N, nl_all, 100.0 * nl_all / N if N else 0, nd_all, 100.0 * nd_all / N if N else 0))
     print("  (结局窗口 = 交接后 1.5 s; 记满 1.4 s 以上的 %d 次, 记录在 1.4 s 内断开的 %d 次, 被下一次交接截断的 %d 次)" % (len(full), len(cutg), len(cutn)))
+    yn = [r for r in rows if r.get("yaw_only")]
+    if yn:
+        print("  其中原地转向后松手 (只有偏航指令) %d 次: 栽 %d, 末了倒着 %d ｜ 平移推杆后松手 %d 次: 栽 %d, 末了倒着 %d" % (
+            len(yn), sum(lur(r) for r in yn), sum(bool(r["down_end"]) for r in yn),
+            N - len(yn), sum(lur(r) for r in rows if not r.get("yaw_only")), sum(bool(r["down_end"]) for r in rows if not r.get("yaw_only"))))
     line("记满的·全部", full)
     line("记满的·没再推杆", clean)
     line("记满的·又推了杆", rep)
@@ -286,11 +300,11 @@ def main():
         for r in rows:
             g = lambda k, p=2: ("%.*f" % (p, r[k])) if isinstance(r.get(k), (int, float)) and r[k] is not None else "-"  # noqa: E731
             b = lambda k: ("是" if r[k] else ("否" if r[k] is not None else "-"))  # noqa: E731
-            print("   %s %6s %5s %8s %8s %6s %7s %5s %5s %9s %5s %8s %5s %8s %6s %8s %10s %6s %5s%s" % (
+            print("   %s %6s %5s %8s %8s %6s %7s %5s %5s %9s %5s %8s %5s %8s %6s %8s %10s %6s %5s%s%s" % (
                 r["t_handover"], g("fwd", 1), g("lat", 1), g("step_mean"), g("step_max"), g("leg_amp"), g("v_rms"), g("pre_cmd"),
                 g("push_s", 1), g("centre_to_h", 2), g("win_s", 1), g("max_tilt", 1), g("t_down"), g("tilt_end", 0), g("repush_s"),
                 g("tilt_at_repush", 0), g("until_cmd_s", 1), b("fell_before_cmd"), g("t_fall", 1),
-                " 断" if r["cut_by_gap"] else (" 接" if r["cut_by_next"] else (" 技" if r.get("cut_by_skill") else ""))))
+                " 断" if r["cut_by_gap"] else (" 接" if r["cut_by_next"] else (" 技" if r.get("cut_by_skill") else "")), (" 转" if r.get("yaw_only") else "")))
     out = dict(timestamp=time.strftime("%Y-%m-%d %H:%M:%S"), tag=a.tag, data=[str(d) for d in dirs], n_frames=n, has_cmd=has_cmd,
                excluded=excl, n=N, n_lurch=nl_all, n_down_end=nd_all,
                definitions=dict(unit="walk→stand 交接 (非技能 / 摔倒恢复), 之前 3 s 内推过杆且这一推 ≥ 0.3 s, 交接那一拍倾角 ≤ 30°",

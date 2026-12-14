@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SSH = ["ssh", "-i", r"C:\Users\c1349\.ssh\id_ed25519_duck", "-o", "ConnectTimeout=10",
@@ -117,11 +118,14 @@ def cmd_pull(tag):
         return 1
     names = [p.name for p in taps]
     t_first, t_last = names[0][3:18], names[-1][3:18]        # YYYYMMDD-HHMMSS
+    # 2026-12-15 01:35: 终点 = 最后一个分片的起始时刻 + 分片时长 30 s (release_tap.py 的 CHUNK_S) + 5 s 余量。
+    # 原来的上界是"现在 + 120 s" —— 鸭子后来重新上电再跑出来的事件也会被拷进旧会话 (已发生: s2 混进了次日的 34 个事件)。
+    t_end = (datetime.strptime(t_last, "%Y%m%d-%H%M%S") + timedelta(seconds=35)).strftime("%Y%m%d-%H%M%S")
     rc, out, _ = duck("cd /root/blackbox && ls ev_*.json.gz 2>/dev/null | grep -v '_tap-' || true")
     want = []
     for nm in out.split():
         ts = nm[3:18]
-        if t_first <= ts <= time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() + 120)):
+        if t_first <= ts <= t_end:
             if not (d / "blackbox" / nm).is_file():
                 want.append(nm)
     for i in range(0, len(want), 40):
@@ -144,7 +148,7 @@ def cmd_pull(tag):
     for p in bk:
         k = p.name.split("_")[-1].replace(".json.gz", "")
         types[k] = types.get(k, 0) + 1
-    print("会话 %s  窗口 %s → %s" % (tag, t_first, t_last))
+    print("会话 %s  窗口 %s → %s (黑匣子事件收到 %s 为止)" % (tag, t_first, t_last, t_end[9:]))
     print("  抽头分片 %d 个 (坏文件 %d): %d 帧, 帧率 %s Hz, 流中断 %d 次, 同拍丢弃 %d" % (
         len(taps), bad, n, ("%.1f–%.1f" % (min(hz), max(hz))) if hz else "?", gaps, dups))
     print("  黑匣子事件 %d 个: %s" % (len(bk), types or "无"))

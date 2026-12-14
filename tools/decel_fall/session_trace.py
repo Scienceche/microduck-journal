@@ -56,7 +56,7 @@ def main():
         if i % step:
             continue
         c = (f.get("d") or {}).get("cmd") or [0, 0, 0]
-        cm = float(np.hypot(c[0], c[1]))
+        cm = float(np.sqrt(sum(x * x for x in c)))      # 全部分量 (含偏航 = 原地转向), 2026-12-15
         g = (f.get("d") or {}).get("gyro") or [0, 0, 0]
         v = (f.get("d") or {}).get("v")
         vrms = float(np.sqrt(np.mean(np.square([v[k] for k in LEG])))) if v and len(v) >= 14 else float("nan")

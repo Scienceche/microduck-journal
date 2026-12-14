@@ -71,7 +71,8 @@ def load_frames(dirs=None):
 def cmd_mag(f):
     d = f.get("d") or {}
     c = d.get("cmd")
-    return float(np.sqrt(sum(x * x for x in c[:2]))) if isinstance(c, (list, tuple)) and len(c) >= 2 else None
+    # 2026-12-15: 全部分量 (含偏航 = 原地转向); 之前只取 c[:2], 转向后松手的交接漏数
+    return float(np.sqrt(sum(x * x for x in c))) if isinstance(c, (list, tuple)) and len(c) >= 2 else None
 
 
 def leg_amp(f, home_wire):

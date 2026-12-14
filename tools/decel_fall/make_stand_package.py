@@ -40,8 +40,8 @@ def main():
     ap.add_argument("--lineage", default="")
     ap.add_argument("--recipe", default="")
     args = ap.parse_args()
-    onnx, ckpt = Path(args.onnx).resolve(), Path(args.ckpt).resolve()
-    assert onnx.is_file() and ckpt.is_file(), (onnx, ckpt)
+    onnx_path, ckpt = Path(args.onnx).resolve(), Path(args.ckpt).resolve()      # 不叫 onnx: 下面 try 里 `import onnx` 会把同名局部变量绑成模块
+    assert onnx_path.is_file() and ckpt.is_file(), (onnx_path, ckpt)
     for f in ("manifest.json", "deployment-contract.json", "deployment-runtime.json", "model-info.json", "policy.onnx"):
         assert (TEMPLATE / f).is_file(), "模板缺 %s" % f
     man = json.loads((TEMPLATE / "manifest.json").read_text(encoding="utf-8"))
@@ -53,10 +53,10 @@ def main():
     assert man["task"] == con["task"] == TASK and man["slot"] == "stand" and con["input_dim"] == 61 and con["output_dim"] == 14
     assert con["action_filter"]["enabled"] is False, "模板契约带滤波, 与本脚本假设不符"
 
-    new = sha256(onnx)
+    new = sha256(onnx_path)
     try:
         import onnx  # noqa: F401  (装了就查输入输出维度; 没装就只靠契约)
-        g = onnx.load(str(onnx), load_external_data=False).graph
+        g = onnx.load(str(onnx_path), load_external_data=False).graph
         dims = [[d.dim_value or d.dim_param for d in v.type.tensor_type.shape.dim] for v in list(g.input) + list(g.output)]
         print("ONNX 输入/输出维度: %s" % dims)
         assert len(g.input) == 1 and len(g.output) == 1 and dims[0][-1] == 61 and dims[1][-1] == 14, dims
@@ -71,7 +71,7 @@ def main():
     dst.mkdir()
     for f in ("deployment-contract.json", "deployment-runtime.json", "manifest.json", "model-info.json"):
         shutil.copy2(TEMPLATE / f, dst / f)
-    shutil.copy2(onnx, dst / "policy.onnx")
+    shutil.copy2(onnx_path, dst / "policy.onnx")
 
     it = int(ckpt.stem.split("_")[-1])
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -106,8 +106,11 @@ def main():
     f2 = sha256(dst / "policy.onnx")
     assert m2["onnx_sha256"] == r2["model_sha256"] == i2["onnx_sha256"] == f2 == new == dst.name, "哈希链不自洽"
     assert m2["task"] == c2["task"] == TASK and c2 == con, "契约被改动或任务不一致"
-    for f in ("manifest.json", "deployment-runtime.json", "model-info.json"):
+    for f in ("deployment-runtime.json", "model-info.json"):
         assert old not in (dst / f).read_text(encoding="utf-8"), "%s 里还留着模板的哈希" % f
+    mt = (dst / "manifest.json").read_text(encoding="utf-8")
+    # manifest.json 里模板哈希只应出现在 model_origin.template_package (出处) 这一处
+    assert mt.count(old) == 1 and ('"template_package": "%s"' % old) in mt, "manifest.json 里模板哈希应只在 template_package 一处, 实际 %d 处" % mt.count(old)
     assert sorted(x.name for x in dst.iterdir()) == sorted(x.name for x in TEMPLATE.iterdir()), "文件清单与模板不一致"
     print("已生成候选 stand 部署包 (未部署): %s" % dst)
     print("  policy.onnx sha256 = %s" % f2)
