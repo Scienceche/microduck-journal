@@ -77,9 +77,14 @@ def save(t):
 
 
 def run_dir(run):
-    p = DW / ("%s_dir.txt" % run)
-    name = p.read_text(encoding="utf-8").strip() if p.is_file() else ""
-    return (LOGS / name) if name else None
+    # 2026-12-14 21:06: 启动器写的是 run17u_dir.txt ("run"+编号); 原来的 "%s_dir.txt" % run = r17u_dir.txt 少一个 n, 队列因此 2.5h 找不到存点。两个名字都认。
+    for nm in ("run%s_dir.txt" % run[1:], "%s_dir.txt" % run):
+        p = DW / nm
+        if p.is_file():
+            name = p.read_text(encoding="utf-8").strip()
+            if name:
+                return (LOGS / name)
+    return None
 
 
 def training_over():
