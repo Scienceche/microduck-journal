@@ -4501,6 +4501,11 @@ def set_handover_state(
         return
     dev = env.device
     env_ids = env_ids.to(dev, dtype=torch.long)
+    # 2026-12-14 run17u: 先把"这一批要重置的 env"的交接标记清掉。原来只在采到交接态时才清 (函数结尾), 这批一个都没采到时
+    # 提前返回, 上一回合从交接态起步的 env 会带着旧标记进入新回合 —— handover_lurch 终止条件会把它当成交接态处理。
+    _st0 = env.__dict__.get("_handover_action")
+    if _st0:
+        _st0["mask"][env_ids] = False
     take = torch.rand(len(env_ids), device=dev) < prob
     ids = env_ids[take]
     n = len(ids)
@@ -4648,6 +4653,35 @@ def set_handover_state(
     st["mask"][env_ids] = False           # their buffers are about to be zeroed anyway
     st["mask"][ids] = True
     st["act"][ids] = act.to(st["act"].dtype)
+
+
+def handover_lurch(
+    env: ManagerBasedRlEnv,
+    tilt_deg: float = 30.0,
+    window_s: float = 2.0,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """Terminate HANDOVER-reset envs whose trunk tilt exceeds `tilt_deg` within `window_s` of the reset (run17u, 2026-12-14).
+
+    Why: on the real robot a release that pitched the trunk past 30 deg never came back (13 of 13
+    recorded releases, decel_fall/real_tilt_after.py), but in this env the stumble-and-catch move —
+    one long step with the trunk past 45 deg for a few tenths of a second — scores as "not fallen"
+    (the eval's fall metric needs 45 deg sustained 0.5 s). Policies trained with gain / delay
+    randomisation (r17q, run17t) learned exactly that move: 22-48% of handovers lurch past 45 deg
+    at a 0-1.6% "fall" rate. Treat the lurch as the fall it is on the robot.
+
+    Only envs whose CURRENT episode started from set_handover_state are affected (the mask that
+    event keeps on env._handover_action); ground / standing resets are untouched, so get-up
+    training is not interfered with. Wired only when MICRODUCK_HANDOVER_LURCH_DEG is set.
+    """
+    st = env.__dict__.get("_handover_action")
+    if not st:
+        return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    asset: Entity = env.scene[asset_cfg.name]
+    g = asset.data.projected_gravity_b
+    tilt = torch.rad2deg(torch.acos((-g[:, 2]).clamp(-1.0, 1.0)))
+    age = env.episode_length_buf * env.step_dt
+    return st["mask"] & (age <= window_s) & (tilt > tilt_deg)
 
 
 def set_random_ground_state(

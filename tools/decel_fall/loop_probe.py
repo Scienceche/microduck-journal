@@ -17,6 +17,7 @@
 """
 import copy
 import dataclasses
+import gc  # 2026-12-14 17:52: 每个变体跑完彻底放掉上一个环境 (循环引用, 光 del 不释放)
 import json
 import sys
 import time
@@ -187,6 +188,7 @@ def chatter(n=96, T=300, seed=1):
     qsd = np.array([Q60[:, e].std(0) for e in range(n)]).mean(0)
     t = torch.stack(tl)[60:]
     del env, bench
+    gc.collect()            # 2026-12-14 17:52: 同上, 循环引用要 gc 才放
     torch.cuda.empty_cache()
     return dict(dstd=[round(float(x), 3) for x in d], rho=[round(float(x), 2) for x in rho[:, 0]],
                 qstd=[round(float(x), 3) for x in qsd], tilt=round(float(t.median()), 2))
@@ -214,6 +216,13 @@ def gate(seed=1, n_per=48, tag="lp", split=1):
             assert len(cap_i) == len(cap_n) and len(boost_i) == len(boost_n), "各片结果行数不一致"
             cap_n = [a + b for a, b in zip(cap_n, cap_i)]
             boost_n = [a + b for a, b in zip(boost_n, boost_i)]
+        # 2026-12-14 17:52: 每跑完一片就回收。已发生: 同一进程里连跑到第 10 个变体时建环境报 Warp CUDA error 2: out of memory
+        # (verdicts/probe__diag_r17t_1499.fail-175023.log)。cg.run 结尾只有 del + empty_cache, 循环引用不 gc 不释放。
+        gc.collect()
+        torch.cuda.empty_cache()
+        _free, _tot = torch.cuda.mem_get_info()
+        print("      [mem] 第 %d 片跑完: torch 已保留 %.0f MB, 显存空闲 %.0f / %.0f MB" % (
+            part + 1, torch.cuda.memory_reserved() / 2**20, _free / 2**20, _tot / 2**20), flush=True)
     total = sub * split
     cap = [round(100.0 * x / total, 1) for x in cap_n]
     boost = [round(100.0 * x / total, 1) for x in boost_n]

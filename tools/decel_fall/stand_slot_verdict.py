@@ -74,6 +74,17 @@ def cmd_probe(a):
     log = VD / ("probe_%s.log" % name)
     rc = run([PY, str(DF / "loop_probe.py")] + arg, log, cwd=str(DF), env=BASEENV)
     print("probe rc=%d 日志 %s" % (rc, log))
+    if rc != 0:
+        # 2026-12-14 17:36: 失败的这一次另存 —— 重试会以 "w" 重开同一个日志, 报错原文一直被盖掉 (12:44 起几乎每个存点第一次都 rc=1)
+        keep = log.with_name("%s.fail-%s.log" % (log.stem, time.strftime("%H%M%S")))
+        shutil.copy2(log, keep)
+        print("probe 失败日志另存 %s" % keep)
+        try:
+            tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+        except OSError as e:
+            tail = ["(读失败日志出错: %r)" % e]
+        for ln in tail:
+            print("  | " + ln[:300])
     return rc
 
 

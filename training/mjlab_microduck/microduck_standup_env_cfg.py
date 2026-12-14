@@ -857,6 +857,20 @@ def make_microduck_standup_env_cfg(
         )
         print("[mdp] run17s: set_handover_state active, prob=%g states=%s v=[%g,%g] lean<=%g deg pitch_rate=[%g,%g] roll_rate<=%g deg/s qd_std=%g" % (
             _handover_prob, _ev.get("MICRODUCK_HANDOVER_STATES", ""), _hv[0], _hv[1], _hl, _hrmin, _hr, _hrroll, _hq))
+        # 2026-12-14 run17u: 交接态起步的 env 在复位后 window 秒内躯干倾角超过 tilt_deg 就终止 ("栽一下 = 摔")。
+        # 依据: 真机 104 次松杆里交接后倾角超过 30° 的 13 次全摔、无一救回 (decel_fall/real_tilt_after.py); 仿真判摔要 45° 持续 0.5 s,
+        # "迈一大步、躯干栽过 45° 再拉回来"因此算没摔 —— r17q / run17t 一脉 22–48% 的交接是这么"没摔"的 (handover_lurch_pose.py)。
+        # 不设 MICRODUCK_HANDOVER_LURCH_DEG 时完全不生效 (评测脚本建的环境都不设)。
+        _lurch = os.environ.get("MICRODUCK_HANDOVER_LURCH_DEG", "")
+        if _lurch:
+            _lw = float(os.environ.get("MICRODUCK_HANDOVER_LURCH_WINDOW", "2.0"))
+            cfg.terminations["handover_lurch"] = TerminationTermCfg(
+                func=microduck_mdp.handover_lurch,
+                time_out=False,
+                params={"tilt_deg": float(_lurch), "window_s": _lw},
+            )
+            print("[mdp] run17u: handover_lurch termination active: handover-reset envs terminate when trunk tilt > %g deg within %g s of reset"
+                  % (float(_lurch), _lw))
 
 
     if ENABLE_VELOCITY_PUSHES:
