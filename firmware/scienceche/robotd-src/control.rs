@@ -46,6 +46,60 @@ const HEAD_JOINTS: std::ops::Range<usize> = 5..9;
 /// dropped packet, far too short to mistake a fresh press for a hold.
 const CHAIN_WINDOW: f64 = 0.15;
 
+/// Ceiling on the standing dwell, in ticks — five seconds at 50 Hz. The dwell comes from the
+/// environment (`ROBOTD_STANDING_DWELL_TICKS`, read in `main.rs`), and a mistyped value must
+/// not leave the standing network unreachable for minutes.
+const MAX_STANDING_DWELL_TICKS: u32 = 250;
+
+/// The action slots that carry leg joints: five per leg, with the head's four between them —
+/// the same layout as the joint names with the mouth read out (`Observation::scatter_action`).
+const LEG_ACTION_SLOTS: [usize; 10] = [0, 1, 2, 3, 4, 9, 10, 11, 12, 13];
+
+/// Whether this tick hands the walk network over to the standing network. Pure, so the rule
+/// is tested without a network in the loop.
+///
+/// `in_band`: the standing network is selectable for this twist — it exists, is enabled and
+/// the twist is inside the threshold. `walk_driving`: walk drove the previous tick. `dwell`:
+/// the configured standing dwell; `band_ticks` carries how many consecutive ticks the twist
+/// has spent in the band while walk was driving, and is advanced here. `gate`: an action gate
+/// is configured; `action_ok`: walk's own last output is under it.
+///
+/// **Only walk → standing waits** (replica option, 2026-12-14). On the replica the standing
+/// network is a get-up policy that had never seen a body still rolling forward when the stick
+/// was centred, and handing it a duck at walking speed is where the deceleration falls
+/// happened: the walk network's own rule is "stands still at zero command", so it is the one
+/// that brakes. Every other entry into the standing network — a fresh controller, the end of
+/// a skill, the sitstand rise, the all-clear after a fall — has not been travelling and hands
+/// over at once whatever the dwell. With a dwell of zero the handover waits nothing either:
+/// that is the prototype's rule, tick for tick.
+///
+/// The action gate is the second half of the same finding: of 150 recorded handovers, every
+/// one that ended in a fall came with a large leg action in walk's last output (half a radian
+/// and up — the swing leg mid-step), and none of the 52 under 0.5 rad did. So past the dwell a
+/// gated handover also waits for walk to calm below the gate — but never past
+/// [`MAX_STANDING_DWELL_TICKS`], or a walk that never calms would park the standing network
+/// for good.
+fn standing_after_dwell(
+    in_band: bool,
+    walk_driving: bool,
+    dwell: u32,
+    action_ok: bool,
+    gate: bool,
+    band_ticks: &mut u32,
+) -> bool {
+    if !walk_driving || dwell == 0 {
+        *band_ticks = 0;
+        return in_band;
+    }
+    *band_ticks = if in_band {
+        band_ticks.saturating_add(1)
+    } else {
+        0
+    };
+    let gate_open = !gate || action_ok || *band_ticks >= MAX_STANDING_DWELL_TICKS;
+    in_band && *band_ticks > dwell && gate_open
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tuning {
     /// Scales raw policy output before it becomes a joint offset. The prototype's current
@@ -264,6 +318,16 @@ pub struct Controller {
     applied_action_scale: Option<f64>,
     applied_target_filters: Option<(f64, f64)>,
     contract_previous: Option<[f64; NUM_JOINTS]>,
+    /// **Standing dwell**, in ticks: how long walk keeps a centred stick before the standing
+    /// network takes over from it. `0` — the default — is the prototype's immediate handover.
+    /// The rule itself is [`standing_after_dwell`]; set through
+    /// [`Self::set_standing_dwell_ticks`].
+    standing_dwell_ticks: u32,
+    /// Consecutive ticks the twist has spent in the standing band while walk was driving.
+    stand_band_ticks: u32,
+    /// The standing dwell's action gate, in raw action units: `0.0` — the default — is no
+    /// gate. See [`standing_after_dwell`].
+    standing_dwell_action_max: f32,
 }
 
 impl Controller {
@@ -314,6 +378,9 @@ impl Controller {
             applied_action_scale: None,
             applied_target_filters: None,
             contract_previous: None,
+            standing_dwell_ticks: 0,
+            stand_band_ticks: 0,
+            standing_dwell_action_max: 0.0,
         }
     }
 
@@ -359,6 +426,9 @@ impl Controller {
         self.applied_action_scale = from.applied_action_scale;
         self.applied_target_filters = from.applied_target_filters;
         self.contract_previous = from.contract_previous;
+        self.standing_dwell_ticks = from.standing_dwell_ticks;
+        self.stand_band_ticks = from.stand_band_ticks;
+        self.standing_dwell_action_max = from.standing_dwell_action_max;
     }
 
     /// Reset the feedback state.
@@ -370,6 +440,34 @@ impl Controller {
         self.fallen = fallen;
     }
 
+    /// Set the standing dwell in ticks — at 50 Hz, 50 is one second. `0` is off. Clamped to
+    /// [`MAX_STANDING_DWELL_TICKS`]; see the field on [`Controller`].
+    pub fn set_standing_dwell_ticks(&mut self, ticks: u32) {
+        self.standing_dwell_ticks = ticks.min(MAX_STANDING_DWELL_TICKS);
+    }
+
+    /// The standing dwell in force, after clamping.
+    pub fn standing_dwell_ticks(&self) -> u32 {
+        self.standing_dwell_ticks
+    }
+
+    /// Set the standing dwell's action gate in raw action units: past the dwell, walk keeps
+    /// driving until the largest leg joint of its own last output is at or under this. `0.0`
+    /// — and any negative value, which cannot be meant — is no gate. Has no effect without a
+    /// dwell. See the field on [`Controller`].
+    pub fn set_standing_dwell_action_max(&mut self, max: f32) {
+        self.standing_dwell_action_max = if max.is_finite() && max > 0.0 {
+            max
+        } else {
+            0.0
+        };
+    }
+
+    /// The standing dwell's action gate in force; `0.0` is no gate.
+    pub fn standing_dwell_action_max(&self) -> f32 {
+        self.standing_dwell_action_max
+    }
+
     pub fn reset(&mut self) {
         self.policy.reset();
         self.last_action = [0.0; ACTION_LEN];
@@ -377,6 +475,8 @@ impl Controller {
         self.contract_previous = None;
         self.applied_action_scale = None;
         self.applied_target_filters = None;
+        // The dwell setting survives a reset; a half-served dwell does not.
+        self.stand_band_ticks = 0;
     }
 
     /// R17 explicitly returning HOME ends the skill as well as its inference episode.
@@ -638,8 +738,23 @@ impl Controller {
                         c.twist = [0.0; 3];
                         (Net::Stand, c, "stand_fallen".into())
                     } else {
-                    let standing = self.policy.will_stand(c.twist_magnitude())
-                        || (body_active && self.policy.has_standing());
+                    let in_band = self.policy.will_stand(c.twist_magnitude());
+                    // The largest leg joint of the raw action the observation feeds back —
+                    // with walk driving, walk's own last output.
+                    let last_leg_absmax = LEG_ACTION_SLOTS
+                        .iter()
+                        .map(|&slot| self.last_action[slot].abs())
+                        .fold(0.0f32, f32::max);
+                    // Walk → standing is the only handover the dwell delays; body-pose mode
+                    // below still forces the standing network, dwell or not.
+                    let standing = standing_after_dwell(
+                        in_band,
+                        self.last_net == Some(Net::Walk),
+                        self.standing_dwell_ticks,
+                        last_leg_absmax <= self.standing_dwell_action_max,
+                        self.standing_dwell_action_max > 0.0,
+                        &mut self.stand_band_ticks,
+                    ) || (body_active && self.policy.has_standing());
                     if standing {
                         (Net::Stand, c, "stand".into())
                     } else {
@@ -942,6 +1057,260 @@ mod tests {
                 .unwrap()
                 .targets
         );
+    }
+
+    /// With no dwell the rule is the prototype's: the tick the twist enters the band is the
+    /// tick the standing network takes over, and nothing is counted.
+    #[test]
+    fn no_dwell_hands_over_at_once() {
+        let mut band = 0;
+        assert!(standing_after_dwell(true, true, 0, false, false, &mut band));
+        assert_eq!(band, 0);
+        assert!(standing_after_dwell(true, false, 0, false, false, &mut band));
+        assert!(!standing_after_dwell(false, true, 0, false, false, &mut band));
+    }
+
+    /// The dwell is walk keeping the centred stick for exactly `dwell` ticks: tick `dwell + 1`
+    /// is the first the standing network drives, and standing keeps standing.
+    #[test]
+    fn dwell_keeps_walk_for_exactly_dwell_ticks() {
+        let mut band = 0;
+        for _ in 0..5 {
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+        }
+        assert_eq!(band, 5);
+        assert!(standing_after_dwell(true, false, 5, false, false, &mut band));
+    }
+
+    /// A stick moved again during the dwell restarts it: the duck is travelling once more.
+    #[test]
+    fn dwell_restarts_when_the_stick_moves_again() {
+        let mut band = 0;
+        for _ in 0..3 {
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+        }
+        assert!(!standing_after_dwell(false, true, 5, false, false, &mut band));
+        assert_eq!(band, 0);
+        for _ in 0..5 {
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+        }
+        assert!(standing_after_dwell(true, true, 5, false, false, &mut band));
+    }
+
+    /// Only walk → standing waits. A controller that has not been travelling — fresh, or just
+    /// out of a skill, a rise or a fall — hands over on the first in-band tick whatever the
+    /// dwell, and a count left over from earlier walking does not leak into it.
+    #[test]
+    fn dwell_never_delays_an_entry_that_was_not_walking() {
+        let mut band = 7;
+        assert!(standing_after_dwell(true, false, 50, false, false, &mut band));
+        assert_eq!(band, 0);
+        assert!(!standing_after_dwell(false, false, 50, false, false, &mut band));
+    }
+
+    #[test]
+    fn dwell_counter_saturates_instead_of_wrapping() {
+        let mut band = u32::MAX;
+        assert!(!standing_after_dwell(true, true, u32::MAX, false, false, &mut band));
+        assert_eq!(band, u32::MAX);
+    }
+
+    /// With an action gate set, walk is held past the dwell until its own last output is under
+    /// the gate — and the cap still hands over if it never calms.
+    #[test]
+    fn action_gate_holds_until_walk_calms_down() {
+        let mut band = 0;
+        for _ in 0..10 {
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+        }
+        assert_eq!(band, 10);
+        assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band), "calm: hand over");
+
+        let mut band = 0;
+        for _ in 0..(MAX_STANDING_DWELL_TICKS - 1) {
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+        }
+        assert_eq!(band, MAX_STANDING_DWELL_TICKS - 1);
+        assert!(
+            standing_after_dwell(true, true, 3, false, true, &mut band),
+            "cap: hand over even though walk never calmed"
+        );
+    }
+
+    /// The gate never acts before the dwell is served: a calm walk still waits its ticks.
+    #[test]
+    fn action_gate_does_not_shorten_the_dwell() {
+        let mut band = 0;
+        for _ in 0..3 {
+            assert!(!standing_after_dwell(true, true, 3, true, true, &mut band));
+        }
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band));
+    }
+
+    /// The setting is off unless asked for, clamped, kept across a reset and carried across a
+    /// controller replacement — while a half-served dwell is not.
+    #[test]
+    #[ignore = "requires ONNX Runtime >= 1.23"]
+    fn dwell_setting_is_clamped_and_carries_over_but_a_half_served_dwell_does_not() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../duck-control/tests/fixtures");
+        let make = || {
+            Controller::new(
+                Policy::load(
+                    &duck_control::policy::PolicyPaths {
+                        walk: fixtures.join("lstm.onnx"),
+                        stand: Some(fixtures.join("feedforward.onnx")),
+                        ..Default::default()
+                    },
+                    0.05,
+                )
+                .unwrap(),
+                Tuning::default(),
+                SkillTuning::default(),
+            )
+        };
+        let sensors = duck_control::Sensors::default();
+        let drive = Command {
+            twist: [0.3, 0.0, 0.0],
+            ..Default::default()
+        };
+        let centre = Command::default();
+        let mut old = make();
+        assert_eq!(old.standing_dwell_ticks(), 0, "off unless asked for");
+        assert_eq!(old.standing_dwell_action_max(), 0.0, "no gate unless asked for");
+        old.set_standing_dwell_action_max(-1.0);
+        assert_eq!(old.standing_dwell_action_max(), 0.0, "a negative gate cannot be meant: off");
+        old.set_standing_dwell_action_max(f32::NAN);
+        assert_eq!(old.standing_dwell_action_max(), 0.0, "not a number: off");
+        old.set_standing_dwell_action_max(0.45);
+        assert_eq!(old.standing_dwell_action_max(), 0.45);
+        old.set_standing_dwell_ticks(u32::MAX);
+        assert_eq!(old.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
+        old.step(&sensors, &drive, false, 0.02, 1.0).unwrap();
+        old.step(&sensors, &centre, false, 0.02, 1.0).unwrap();
+        assert_eq!(old.stand_band_ticks, 1);
+        let mut replacement = make();
+        replacement.carry_over(&old);
+        assert_eq!(replacement.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
+        assert_eq!(replacement.standing_dwell_action_max(), 0.45, "the gate carries over too");
+        assert_eq!(replacement.stand_band_ticks, 1);
+        replacement.reset();
+        assert_eq!(replacement.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
+        assert_eq!(replacement.stand_band_ticks, 0);
+    }
+
+    /// End to end with real (fixture) networks, read off the labels the state stream carries.
+    #[test]
+    #[ignore = "requires ONNX Runtime >= 1.23"]
+    fn a_dwell_keeps_walk_on_a_centred_stick_then_hands_over_to_stand() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../duck-control/tests/fixtures");
+        let mut controller = Controller::new(
+            Policy::load(
+                &duck_control::policy::PolicyPaths {
+                    walk: fixtures.join("lstm.onnx"),
+                    stand: Some(fixtures.join("feedforward.onnx")),
+                    ..Default::default()
+                },
+                0.05,
+            )
+            .unwrap(),
+            Tuning::default(),
+            SkillTuning::default(),
+        );
+        let sensors = duck_control::Sensors::default();
+        let drive = Command {
+            twist: [0.3, 0.0, 0.0],
+            ..Default::default()
+        };
+        let centre = Command::default();
+        let label = |controller: &mut Controller, command: &Command| {
+            controller
+                .step(&sensors, command, false, 0.02, 1.0)
+                .unwrap()
+                .label
+                .to_string()
+        };
+
+        assert_eq!(label(&mut controller, &drive), "walk");
+        assert_eq!(label(&mut controller, &centre), "stand", "no dwell: at once");
+
+        controller.set_standing_dwell_ticks(3);
+        assert_eq!(label(&mut controller, &drive), "walk");
+        for tick in 1..=3 {
+            assert_eq!(label(&mut controller, &centre), "walk", "dwell tick {tick}");
+        }
+        assert_eq!(label(&mut controller, &centre), "stand");
+        assert_eq!(label(&mut controller, &centre), "stand");
+
+        // The stick moved again mid-dwell: the dwell starts over once it is centred.
+        assert_eq!(label(&mut controller, &drive), "walk");
+        assert_eq!(label(&mut controller, &centre), "walk");
+        assert_eq!(label(&mut controller, &drive), "walk");
+        for tick in 1..=3 {
+            assert_eq!(label(&mut controller, &centre), "walk", "restarted dwell tick {tick}");
+        }
+        assert_eq!(label(&mut controller, &centre), "stand");
+
+        // Body-pose mode never waited for the dwell.
+        controller.reset_for_home();
+        controller.step(&sensors, &drive, false, 0.02, 1.0).unwrap();
+        let forced = controller
+            .step(&sensors, &centre, true, 0.02, 1.0)
+            .unwrap()
+            .label;
+        assert_eq!(forced, "stand");
+    }
+
+    /// End to end with a gate set: walk is held through the dwell and then for as long as its
+    /// own last output is big, and hands over on the first tick that output is small.
+    #[test]
+    #[ignore = "requires ONNX Runtime >= 1.23"]
+    fn an_action_gate_holds_walk_until_its_own_output_calms() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../duck-control/tests/fixtures");
+        let mut controller = Controller::new(
+            Policy::load(
+                &duck_control::policy::PolicyPaths {
+                    walk: fixtures.join("lstm.onnx"),
+                    stand: Some(fixtures.join("feedforward.onnx")),
+                    ..Default::default()
+                },
+                0.05,
+            )
+            .unwrap(),
+            Tuning::default(),
+            SkillTuning::default(),
+        );
+        controller.set_standing_dwell_ticks(2);
+        controller.set_standing_dwell_action_max(0.5);
+        let sensors = duck_control::Sensors::default();
+        let drive = Command {
+            twist: [0.3, 0.0, 0.0],
+            ..Default::default()
+        };
+        let centre = Command::default();
+        let label = |controller: &mut Controller, command: &Command| {
+            controller
+                .step(&sensors, command, false, 0.02, 1.0)
+                .unwrap()
+                .label
+                .to_string()
+        };
+
+        assert_eq!(label(&mut controller, &drive), "walk");
+        // Ticks 1–2 are held by the dwell, 3–4 by the gate: the leg action fed back is big —
+        // walk's own output with a swing knee mid-step, as in every recorded fall.
+        for tick in 1..=4 {
+            controller.last_action = [0.0; ACTION_LEN];
+            controller.last_action[3] = 2.0;
+            assert_eq!(label(&mut controller, &centre), "walk", "tick {tick}");
+        }
+        // A head action is not a leg action: the gate ignores it.
+        controller.last_action = [0.0; ACTION_LEN];
+        controller.last_action[6] = 2.0;
+        assert_eq!(label(&mut controller, &centre), "stand", "calm legs: hand over");
     }
 
     /// The prototype's **current alpha configuration** — its built-in defaults, which the

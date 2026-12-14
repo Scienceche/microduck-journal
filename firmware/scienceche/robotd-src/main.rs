@@ -1941,6 +1941,40 @@ fn candidate_params(
     Some(candidate)
 }
 
+/// Environment key for the standing dwell, in ticks — the walk network keeps a centred stick
+/// this long before the standing network takes over (replica option, 2026-12-14; at 50 Hz,
+/// 50 is one second). Unset or `0` is the prototype's immediate handover.
+const STANDING_DWELL_ENV: &str = "ROBOTD_STANDING_DWELL_TICKS";
+
+/// Environment key for the standing dwell's action gate, in raw action units: past the dwell,
+/// walk keeps driving until the largest leg joint of its own last output is at or under this.
+/// Unset, blank or `0` is no gate.
+const STANDING_DWELL_ACTION_MAX_ENV: &str = "ROBOTD_STANDING_DWELL_ACTION_MAX";
+
+/// The standing dwell asked for by [`STANDING_DWELL_ENV`]: `None` when unset, blank, or not a
+/// non-negative integer. A typo is reported by the caller and treated as off — it must never
+/// become a guess about when a robot changes networks.
+fn parse_standing_dwell(raw: &str) -> Option<u32> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    raw.parse::<u32>().ok()
+}
+
+/// The action gate asked for by [`STANDING_DWELL_ACTION_MAX_ENV`]: `None` when unset, blank,
+/// or not a finite non-negative number. Reported and treated as off by the caller, like the
+/// dwell itself.
+fn parse_standing_dwell_action_max(raw: &str) -> Option<f32> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    raw.parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
 fn try_controller(
     policy_cfg: &params::ResolvedPolicy,
     limp_fall: bool,
@@ -1998,7 +2032,33 @@ fn try_controller(
                     limp_fall,
                     "policy loaded"
                 );
-                let controller = Controller::new(policy, tuning, skills);
+                let mut controller = Controller::new(policy, tuning, skills);
+                // Standing dwell: unset, blank or 0 keeps the prototype's handover; a value
+                // that does not parse is reported and treated as off. The effective (clamped)
+                // value is logged so a session can read it back out of the journal.
+                let raw_dwell = std::env::var(STANDING_DWELL_ENV).unwrap_or_default();
+                let dwell = parse_standing_dwell(&raw_dwell);
+                if dwell.is_none() && !raw_dwell.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_dwell,
+                        "standing dwell: not a non-negative tick count; using 0"
+                    );
+                }
+                controller.set_standing_dwell_ticks(dwell.unwrap_or(0));
+                let raw_gate = std::env::var(STANDING_DWELL_ACTION_MAX_ENV).unwrap_or_default();
+                let gate = parse_standing_dwell_action_max(&raw_gate);
+                if gate.is_none() && !raw_gate.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_gate,
+                        "standing dwell action gate: not a non-negative number; using none"
+                    );
+                }
+                controller.set_standing_dwell_action_max(gate.unwrap_or(0.0));
+                tracing::warn!(
+                    standing_dwell_ticks = controller.standing_dwell_ticks(),
+                    standing_dwell_action_max = controller.standing_dwell_action_max(),
+                    "standing dwell: walk keeps a centred stick this many ticks before stand takes over (0 = prototype rule); action gate: walk's largest leg action must be at or under this (0 = none)"
+                );
                 Ok(Some(controller))
             }
             Err(e) => Err(e),
@@ -11087,3 +11147,6 @@ mod shadow_loop_tests;
 
 #[cfg(test)]
 mod stability_tests;
+
+#[cfg(test)]
+mod standing_dwell_tests;

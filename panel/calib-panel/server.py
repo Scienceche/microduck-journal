@@ -7,6 +7,9 @@ JSON-RPC（robot.busStatus / robot.busCommand / robot.relax），不再直接开
 enable|disable（与官方控制台同一入口）。仅依赖 Python3 标准库。
 """
 import json
+import threading
+import time
+from collections import deque
 import re
 import socket
 import subprocess
@@ -66,6 +69,184 @@ def run_service_sh(mode):
     )
     tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-15:])
     return {"ok": proc.returncode == 0, "returncode": proc.returncode, "output": tail}
+
+
+# ---- 运动姿态采集 v3(2026-11-21): 环形缓冲 + 事后抓拍 ----
+# 问题姿态发生时人还没点按钮 → 后台永远滚录最近 RING_SECONDS 秒,
+# 按钮把 [前 pre 秒 + 后 post 秒] 落盘。面向运动模式。
+MOTION_DIR = POSES / "motion"
+MOTION_DIR.mkdir(parents=True, exist_ok=True)
+RING_HZ = 25.0
+RING_SECONDS = 120  # 2026-11-21 v4: 用户要求可回溯更长问题场景
+RING = deque(maxlen=int(RING_HZ * RING_SECONDS))
+# 关节顺序 = 固件 JOINT_IDS (duck-control/src/model.rs): 左腿 / 颈头嘴 / 右腿。
+# robot.state 的 joints/targets/velocities 都按这个顺序按位置索引。
+JOINT_IDS = (20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14)
+_REC = {"running": False, "name": None, "target": 0, "got": 0, "done": True,
+        "error": None, "last_file": None}
+_ring_lock = threading.Lock()
+
+
+# ---- 2026-11-24 阶段4: 采样源改为订阅 robot.state ----
+# 最新一帧 (到达时间, 帧内容)。订阅线程只写, 采集线程只读。
+_STATE = {"ts": 0.0, "frame": None}
+_state_lock = threading.Lock()
+RAW_POS = {}      # 关节序号 -> position_raw, 由 busStatus 低频补充(订阅流里没有原始值)
+
+
+def _state_subscriber():
+    """订阅 robot.state @50Hz, 缓存最新帧。断线自动重连(2s 退避)。"""
+    import socket as _sk
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "robot.subscribe",
+                      "params": {"hz": 50}}) + "\n"
+    while True:
+        try:
+            s = _sk.socket(_sk.AF_UNIX, _sk.SOCK_STREAM)
+            s.settimeout(3.0)
+            s.connect("/run/robotd.sock")
+            s.sendall(req.encode())
+            for line in s.makefile("rb"):
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if msg.get("method") != "robot.state" or not isinstance(msg.get("params"), dict):
+                    continue
+                with _state_lock:
+                    _STATE["ts"] = time.time()
+                    _STATE["frame"] = msg["params"]
+        except Exception:
+            time.sleep(2.0)
+
+
+def _raw_pos_refresher():
+    """订阅流里没有 position_raw; 用 1Hz 的 busStatus 补一份映射(校零比对用)。"""
+    while True:
+        try:
+            status = rpc("robot.busStatus", timeout=4.0) or {}
+            servos = ((status.get("last_sample") or {}).get("servos")) or []
+            if not servos:
+                servos = (status.get("native") or {}).get("joints") or []
+            m = {str(s["id"]): s.get("position_raw") for s in servos
+                 if s.get("position_raw") is not None}
+            if m:
+                RAW_POS.clear()
+                RAW_POS.update(m)
+        except Exception:
+            pass
+        time.sleep(1.0)
+
+
+def _sample_now():
+    """取最新一帧, 组成采集记录。没有新帧(流断了)返回 None。"""
+    with _state_lock:
+        frame = _STATE["frame"]
+    if not frame:
+        return None
+    safety = frame.get("safety") or {}
+    g = safety.get("gravity")
+    # 关节向量在流里是按位置索引的, 顺序即 JOINT_IDS。长度不是 15 说明这一帧不完整,
+    # 宁可整帧丢弃也不能悄悄截断(截断后的关节角会错位到别的关节上)。
+    j = frame.get("joints") or []
+    if len(j) != len(JOINT_IDS):
+        return None
+    def _vec(key, nd):
+        v = frame.get(key) or []
+        return [round(float(x), nd) for x in v] if len(v) == len(JOINT_IDS) else None
+    return {
+        "joint_ids": list(JOINT_IDS),
+        "joints": _vec("joints", 5),
+        "targets": _vec("targets", 5),
+        "velocities": _vec("velocities", 4),
+        "gravity": [round(float(x), 4) for x in g] if isinstance(g, list) and len(g) == 3 else None,
+        "fallen": bool(safety.get("fallen")),
+        "policy": frame.get("policy"),
+        "joints_raw": [RAW_POS.get(str(i)) for i in JOINT_IDS],
+        "loop": {"hz": (frame.get("loop") or {}).get("hz"),
+                 "missed": (frame.get("loop") or {}).get("missed")},
+    }
+
+
+def _ring_loop():
+    import time as _t
+    _ring_loop._last_ts = None
+    period = 1.0 / RING_HZ
+    next_t = _t.monotonic()
+    while True:
+        try:
+            with _state_lock:
+                fresh = _STATE["ts"]
+            if fresh != _ring_loop._last_ts:
+                _ring_loop._last_ts = fresh
+                snap = _sample_now()
+                if snap:
+                    with _ring_lock:
+                        RING.append((fresh, snap))
+        except Exception:
+            pass
+        next_t += period
+        sleep = next_t - _t.monotonic()
+        _t.sleep(sleep if sleep > 0.002 else 0.002)
+        if sleep < -1.0:
+            next_t = _t.monotonic()  # 掉太多就重置节拍
+
+
+def _grab_thread(name, pre, post):
+    import time as _t
+    try:
+        cut = _t.time() - pre
+        with _ring_lock:
+            # 2026-11-26: 存盘帧写完整快照(_sample_now() 的全部字段:
+            # gravity/fallen/policy/joint_ids/... 此前被手工剥成 {"t","joints"},
+            # 推倒会话的姿态字段全没进盘, 回放不可用)。t 重算为相对时刻。
+            samples = []
+            for ts, snap in RING:
+                if ts < cut:
+                    continue
+                frame = dict(snap) if isinstance(snap, dict) else {"joints": snap}
+                frame["t"] = round(ts - cut, 3)
+                samples.append(frame)
+        _REC["got"] = len(samples)
+        t_end = _t.time() + post
+        last = None
+        while _t.time() < t_end:
+            with _state_lock:
+                fresh = _STATE["ts"]
+            if fresh == last:
+                _t.sleep(0.004)
+                continue
+            last = fresh
+            snap = _sample_now()
+            if snap:
+                # 2026-11-26: 补录段帧同样写完整快照
+                frame = dict(snap) if isinstance(snap, dict) else {"joints": snap}
+                frame["t"] = round(fresh - cut, 3)
+                samples.append(frame)
+                _REC["got"] = len(samples)
+            _t.sleep(1.0 / RING_HZ)
+        doc = {"name": name, "type": "motion", "hz": RING_HZ,
+               "pre_s": pre, "post_s": post, "created": _t.strftime("%m-%d %H:%M"),
+               "samples": samples}
+        fn = MOTION_DIR / (name + ".json")
+        fn.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        _REC["last_file"] = str(fn)
+    except Exception as exc:
+        _REC["error"] = str(exc)[-200:]
+    finally:
+        _REC["running"] = False
+        _REC["done"] = True
+
+
+def start_record(name, pre, post):
+    if _REC["running"]:
+        return {"error": "上次抓拍还在写: %s" % _REC["name"]}
+    _REC.update({"running": True, "name": name, "target": int((pre + post) * RING_HZ),
+                 "got": 0, "done": False, "error": None, "last_file": None})
+    threading.Thread(target=_grab_thread, args=(name, pre, post),
+                     daemon=True).start()
+    return {"started": name, "pre": pre, "post": post}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -135,7 +316,25 @@ class Handler(BaseHTTPRequestHandler):
                         items.append(json.loads(f.read_text(encoding="utf-8")))
                     except Exception:
                         pass
-                self._json({"poses": items})
+                motions = []
+                for f in sorted(MOTION_DIR.glob("*.json")):
+                    try:
+                        m = json.loads(f.read_text(encoding="utf-8"))
+                        motions.append({"name": m.get("name", f.stem),
+                                        "created": m.get("created", ""),
+                                        "samples": len(m.get("samples", [])),
+                                        "hz": m.get("hz"),
+                                        "pre_s": m.get("pre_s"), "post_s": m.get("post_s")})
+                    except Exception:
+                        pass
+                self._json({"poses": items, "motions": motions})
+            elif p == "/api/pose/record":
+                with _ring_lock:
+                    ring_s = round(len(RING) / RING_HZ, 1)
+                self._json({k: _REC[k] for k in
+                            ("running", "name", "target", "got", "done",
+                             "error", "last_file")} | {"ring_s": ring_s,
+                                                       "ring_max_s": RING_SECONDS})
             elif p == "/api/health":
                 self._json({"ok": True})
             else:
@@ -163,6 +362,15 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": "target 必须是 commissioning 或 motion"})
                 else:
                     self._json(run_service_sh(target))
+            elif p == "/api/golden_refresh":
+                # 2026-12-13 用户要求: 校零保存后一键刷新 config_guard 金标,
+                # 防掉电自愈时把新校零回滚成金标里的旧零位。固定参数跑官方脚本, 无用户输入。
+                import subprocess as _sp
+                r = _sp.run(
+                    ["/usr/bin/python3", "/opt/duck/ota/config_guard.py", "--refresh"],
+                    capture_output=True, text=True, timeout=30)
+                self._json({"rc": r.returncode,
+                            "out": (r.stdout + r.stderr).strip()[-1500:]})
             elif p == "/api/poses":
                 name = str(data.get("name", "")).strip()
                 if not NAME_RE.match(name):
@@ -204,8 +412,24 @@ class Handler(BaseHTTPRequestHandler):
                         errors.append({"id": int(sid), "error": str(exc)})
                         break  # 一个关节失败即停，避免后续关节带病动作
                 self._json({"applied": done, "errors": errors})
+            elif p == "/api/pose/record":
+                name = str(data.get("name", "")).strip()
+                pre = float(data.get("pre", 10))
+                post = float(data.get("post", 3))
+                if not NAME_RE.match(name):
+                    self._json({"error": "采集名只能用中文/字母/数字/_/-，≤24 字"})
+                    return
+                if not (1.0 <= pre <= RING_SECONDS) or not (0.0 <= post <= 30.0):
+                    self._json({"error": "前置 1-%d 秒 / 后补 0-30 秒" % RING_SECONDS})
+                    return
+                self._json(start_record(name, pre, post))
             elif p == "/api/pose/delete":
                 name = str(data.get("name", "")).strip()
+                mpath = MOTION_DIR / (name + ".json")
+                if NAME_RE.match(name) and mpath.is_file():
+                    mpath.unlink()
+                    self._json({"deleted": name + " (motion)"})
+                    return
                 path = POSES / (name + ".json")
                 if NAME_RE.match(name) and path.is_file():
                     path.unlink()
@@ -221,4 +445,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     addr = ("0.0.0.0", 8085)
     print(f"duck-calib listening on http://{addr[0]}:{addr[1]}", flush=True)
+    threading.Thread(target=_state_subscriber, daemon=True).start()
+    threading.Thread(target=_raw_pos_refresher, daemon=True).start()
+    threading.Thread(target=_ring_loop, daemon=True).start()
     ThreadingHTTPServer(addr, Handler).serve_forever()

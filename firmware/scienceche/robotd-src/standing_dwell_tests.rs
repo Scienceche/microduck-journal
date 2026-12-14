@@ -1,0 +1,45 @@
+//! The standing dwell's environment values: what counts as asking for one, and what falls back
+//! to the prototype's immediate handover (replica option, 2026-12-14).
+use super::*;
+
+#[test]
+fn unset_or_blank_means_off() {
+    assert_eq!(parse_standing_dwell(""), None);
+    assert_eq!(parse_standing_dwell("   "), None);
+    assert_eq!(parse_standing_dwell(" \t\n"), None);
+}
+
+#[test]
+fn a_tick_count_is_taken_as_asked() {
+    assert_eq!(parse_standing_dwell("0"), Some(0));
+    assert_eq!(parse_standing_dwell("50"), Some(50));
+    assert_eq!(parse_standing_dwell(" 25 "), Some(25));
+}
+
+#[test]
+fn anything_else_is_unreadable_rather_than_guessed() {
+    for raw in ["-5", "1.5", "50ms", "one second", "1e2", "99999999999"] {
+        assert_eq!(parse_standing_dwell(raw), None, "{raw:?}");
+    }
+}
+
+#[test]
+fn gate_unset_or_blank_is_no_gate_and_zero_is_no_gate() {
+    assert_eq!(parse_standing_dwell_action_max(""), None);
+    assert_eq!(parse_standing_dwell_action_max("  "), None);
+    assert_eq!(parse_standing_dwell_action_max("0"), Some(0.0));
+    assert_eq!(parse_standing_dwell_action_max("0.0"), Some(0.0));
+}
+
+#[test]
+fn gate_takes_a_plain_non_negative_number() {
+    assert_eq!(parse_standing_dwell_action_max("0.45"), Some(0.45));
+    assert_eq!(parse_standing_dwell_action_max(" 1 "), Some(1.0));
+}
+
+#[test]
+fn gate_rejects_what_cannot_be_meant() {
+    for raw in ["-0.5", "NaN", "inf", "-inf", "0.45rad", "big", "1e400"] {
+        assert_eq!(parse_standing_dwell_action_max(raw), None, "{raw:?}");
+    }
+}

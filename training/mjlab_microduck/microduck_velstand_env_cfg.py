@@ -852,6 +852,27 @@ def make_microduck_velstand_env_cfg(play: bool = False, rough: bool = False) -> 
         },
     )
 
+    # 2026-12-13 骤停惯性摔战役: run16 的录制状态钩子移植到 velstand(走路策略侧)。
+    # 池文件由 MICRODUCK_STUCK_STATES 指定; 不设=零影响。z 带 0.09-0.13 比走路的
+    # 半躬 mid-gait 略宽(真摔状态 tilt 8-30°, 沉降介于站/桥之间)。
+    import os as _os
+    from pathlib import Path as _Path
+    _stuck_states = _os.environ.get("MICRODUCK_STUCK_STATES", "")
+    if _stuck_states and _Path(_stuck_states).is_file():
+        cfg.events["set_recorded_state"] = EventTermCfg(
+            func=microduck_mdp.set_recorded_state,
+            mode="reset",
+            params={
+                "states_file": _stuck_states,
+                "prob": float(_os.environ.get("MICRODUCK_STUCK_PROB", "0.30")),
+                "z_min": 0.09,
+                "z_max": 0.13,
+                "joint_noise_std": 0.03,
+            },
+        )
+        print("[mdp] decel: set_recorded_state active in velstand, pool=%s prob=%s" % (
+            _stuck_states, _os.environ.get("MICRODUCK_STUCK_PROB", "0.30")))
+
     # Topple pushes (docstring): the velocity env's push_robot (±0.3 m/s) trains
     # stumble recovery; this one trains FALLING. Range ramped by topple_push_range.
     cfg.events["topple_push"] = EventTermCfg(

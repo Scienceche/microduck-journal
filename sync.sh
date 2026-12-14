@@ -66,10 +66,18 @@ for f in test_collision.py test_bridge_init.py test_p25_model.py test_p26_model.
          test_p27_model.py test_dual_expert.py; do
     [ -f "E:/duck_work/$f" ] && cp -f "E:/duck_work/$f" tools/tests/
 done
+# 减速摔专项（2026-12-14 加：decel_fall 的诊断/探针/队列/回放脚本 + run17 系列启动脚本，12-14 记录 §6–§8 引用的都在这）
+mkdir -p tools/decel_fall
+cp -f E:/duck_work/decel_fall/*.py tools/decel_fall/ 2>/dev/null
+for f in E:/duck_work/launch_run17*.py; do
+    [ -f "$f" ] && cp -f "$f" tools/eval/
+done
 
 mkdir -p docs && cp -f "$SRC/硬件资料/imu-to-ttl/docs/"*.md docs/ 2>/dev/null
 find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null
 find . -name "*.pyc" -delete 2>/dev/null
+# 改固件前留的本地备份（*.rs.bak-*）不入库（2026-12-14）
+find firmware/scienceche -name "*.rs.bak-*" -delete 2>/dev/null
 
 # 2) 提交 + 推送
 git add -A

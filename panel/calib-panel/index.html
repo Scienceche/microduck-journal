@@ -64,6 +64,7 @@ td .cellbtns{display:flex;gap:4px}
   <div class="row">
     <button id="btnToCal">🔧 进标定模式</button>
     <button id="btnToMotion">▶ 回运动模式</button>
+    <button id="btnGoldenRefresh" title="校零保存后点一下：把当前校准刷新进 config_guard 金标，防止掉电自愈回滚到旧零位">🛡 刷新金标</button>
     <span class="dim" id="modeNote"></span>
   </div>
 </div>
@@ -126,7 +127,16 @@ td .cellbtns{display:flex;gap:4px}
     <input type="text" id="poseName" placeholder="姿态名（如：站）">
     <button class="primary" id="btnPoseSave">存当前</button>
   </div>
+  <div class="row" style="margin-top:6px">
+    <span class="dim">问题姿态抓拍:</span>
+    <span class="dim">前</span><input type="number" id="motionPre" value="10" min="1" max="120" step="1" style="width:56px"><span class="dim">秒</span>
+    <span class="dim">+后</span><input type="number" id="motionPost" value="3" min="0" max="30" step="1" style="width:50px"><span class="dim">秒</span>
+  <div class="row" style="margin-top:4px"><span class="dim" style="font-size:12px">范围: 回溯 1-120 秒 · 补录 0-30 秒 · 单次最长 150 秒(约700KB)。环形滚录后台常驻, 重启后预热约 2 分钟。缓冲: <span id="ringFill">--</span></span></div>
+    <button class="primary" id="btnMotionRec">🎥 抓取问题姿态</button>
+    <span id="motionStatus" class="dim"></span>
+  </div>
   <div id="poseList" style="margin-top:8px"><span class="dim">无姿态</span></div>
+  <div id="motionList" style="margin-top:4px"></div>
 </div>
 
 <div class="panel">
@@ -367,6 +377,12 @@ $("#btnToMotion").onclick=async()=>{
   r.ok?toast("已回运动模式 ✓"):toast("切换失败："+(r.output||""),true);
   refreshAll();
 };
+$("#btnGoldenRefresh").onclick=async()=>{
+  if(!confirm("把当前校准/配置刷新进 config_guard 金标？\n（校零保存后应点一次，否则掉电恢复会回滚到旧零位）"))return;
+  toast("刷新金标中…");
+  const r=await api("/api/golden_refresh",{});
+  toast((r.rc===0?"金标已刷新 ✓\n":"金标刷新失败 rc="+r.rc+"\n")+(r.out||"").split("\n").slice(-4).join("\n"));
+};
 
 $("#btnCalAll").onclick=()=>{
   if(!confirm("② 一键全校：先把 15 个关节摆到标准零位姿态（看参考图），确认后逐关节把当前位置记为 0°。继续？"))return;
@@ -446,6 +462,14 @@ $("#btnImuConfirm").onclick=()=>serialize(async()=>{
 // ---- 姿态库 ----
 async function loadPoses(){
   const r=await api("/api/poses");
+  const mbox=$("#motionList");
+  if(mbox){
+    const ms=r.motions||[];
+    mbox.innerHTML = ms.length ? ms.map(m=>{
+      const n=m.name.replace(/"/g,"&quot;");
+      return `<div class="row" style="margin-bottom:4px"><span style="min-width:80px">🎥 ${m.name}</span><span class="dim">${m.samples}样本 [前${m.pre_s}s+后${m.post_s}s] ${m.created}</span><button class="small danger" data-pose="delm" data-name="${n}">删</button></div>`;
+    }).join("") : "";
+  }
   const box=$("#poseList");
   if(!r.poses||!r.poses.length){box.innerHTML=`<span class="dim">无姿态</span>`;return}
   box.innerHTML=r.poses.map(p=>{
@@ -534,6 +558,41 @@ async function refreshAll(){await Promise.all([loadCal(),loadPoses()]);pollOnce(
 refreshAll();
 polling=setInterval(pollOnce,1000);
 document.addEventListener("visibilitychange",setPollRate);
+
+// ---- 运动姿态采集(2026-11-21) ----
+async function recMotion(){
+  const name=($("#poseName").value||"").trim()||("运动"+new Date().toTimeString().slice(0,5).replace(/:/g,""));
+  const pre=Math.min(120,Math.max(1,parseFloat($("#motionPre").value||"10")));
+  const post=Math.min(30,Math.max(0,parseFloat($("#motionPost").value||"3")));
+  const st=$("#motionStatus");
+  st.textContent="抓拍中(前"+pre+"秒+后"+post+"秒)...";
+  const r=await api("/api/pose/record",{name,pre:pre,post:post});
+  if(r.error){toast(r.error);st.textContent="";return}
+  const timer=setInterval(async()=>{
+    try{
+      const s=await api("/api/pose/record");
+      st.textContent=`采集中 ${s.got}/${s.target} ...`;
+      if(s.done){
+        clearInterval(timer);
+        st.textContent=s.error?("失败: "+s.error):"完成 "+s.got+" 样本";
+        if(!s.error){toast("已存: "+name+" ("+s.got+" 样本)");loadPoses()}
+      }
+    }catch(e){}
+  },600);
+}
+async function ringTick(){
+  try{
+    const s=await api("/api/pose/record");
+    const el=$("#ringFill"); if(!el)return;
+    el.textContent = s.ring_s>=s.ring_max_s-1 ? "已满(120s)" : ("预热中 "+Math.floor(s.ring_s)+"/"+s.ring_max_s+"s");
+  }catch(e){}
+}
+setInterval(ringTick,5000); ringTick();
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.id==="btnMotionRec")recMotion();
+  if(b.dataset.pose==="delm"){if(confirm("删除该采集?"))api("/api/pose/delete",{name:b.dataset.name}).then(()=>loadPoses())}
+});
 </script>
 </body>
 </html>

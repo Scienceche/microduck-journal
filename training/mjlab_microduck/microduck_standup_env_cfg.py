@@ -47,6 +47,52 @@ JOINT_FRICTION_RANDOMIZATION_RANGE  = (0.9, 1.1)
 ENCODER_BIAS_RANGE                  = (-0.015, 0.015)
 KP_RANDOMIZATION_RANGE              = (0.85, 1.15)    # unused (kp DR off)
 KD_RANDOMIZATION_RANGE              = (0.9, 1.1)      # unused (kd DR off)
+
+# 2026-12-14 run17k: 舵机位置环增益随机化开关 (证据链: decel_fall/loop_probe.py, 调试记录 §7)。
+# 为什么: 在役 stand 策略是高增益位置反馈(踝 ∂a/∂q≈-3.2, 每拍把自身上一拍输出反向 20-27%),
+# 其闭环在舵机等效增益 ≈2× 训练模型时开始振荡(仿真静站目标抖动 0.10-0.17 ≈ 真机 0.15-0.21),
+# ≈3.2× 时抖动 0.7-0.9 ≈ 真机减速摔实测(中位 0.85)。训练 BAM(kp_fw=5.0, STS3215 固件模型套
+# HD1910 参数)来自社区辨识、本机未标定, 且真机静站关节角波动是仿真基准的 7 倍。
+# 原训练 kp DR 是关的 → 策略无从学会"别依赖高内环增益"。
+# MICRODUCK_KP_RANGE="kmin,kmax" (相对 kp_fw 的倍率, 每 env 每回合均匀采); 不设则与以前相同。
+_kpr = os.environ.get("MICRODUCK_KP_RANGE", "")
+if _kpr:
+    ENABLE_KP_RANDOMIZATION = True
+    KP_RANDOMIZATION_RANGE = tuple(float(v) for v in _kpr.split(","))
+    # 原函数对 14 个关节各采一个因子再取均值 —— 为 ±15% 窄范围设计; 范围一宽, 均值分布就缩成
+    # "中点 ± 范围/13"的窄带((0.8,3.0) → 1.9±0.17), 两端采不到。换成"每 env 一个标量", 让范围真正均匀覆盖。
+    import mjlab_microduck.tasks.actuator_gain_dr as _gain_dr
+    import mjlab_microduck.tasks.mdp as _mdp_mod   # 本段在文件顶部、早于下面的 from-import, 直接取同一个模块对象
+    _mdp_mod.randomize_delayed_actuator_gains = _gain_dr.randomize_kp_scalar_per_env
+    print("[mdp] run17k: actuator kp randomization ON (per-env scalar), range=%s (kd unchanged)" % (KP_RANDOMIZATION_RANGE,))
+# 2026-12-14 run17p(备用): 阻尼维度的随机化开关。
+# 为什么: 真机静站时在役 stand 策略有 ≈6Hz 持续振荡(walk 策略没有); 纯比例(RAM D=0)舵机+腿惯量是小阻尼共振环节。
+# decel_fall/servo_freq_probe.py 拿真机 6.1Hz 实测点(|H|≈0.16, 滞后≈160°)对比仿真各变体的舵机通路 ——
+# 若指向"真机等效阻尼比模型低", 就把阻尼也纳入随机化。原训练 kd DR 关、摩擦 DR 仅 ±10%。
+#   MICRODUCK_KD_RANGE="lo,hi"        反电动势(电气)阻尼倍率(BAM kd_scale), 每 env 每回合均匀采; 需同时设 MICRODUCK_KP_RANGE
+#   MICRODUCK_FRICTION_RANGE="lo,hi"  干摩擦预算倍率(randomize_joint_friction 的 scale_range), 每 env 每回合均匀采
+# 都不设则与以前完全相同。
+_kdr = os.environ.get("MICRODUCK_KD_RANGE", "")
+if _kdr:
+    assert _kpr, "MICRODUCK_KD_RANGE 需要同时设 MICRODUCK_KP_RANGE(共用 randomize_motor_gains 事件)"
+    ENABLE_KD_RANDOMIZATION = True
+    KD_RANDOMIZATION_RANGE = tuple(float(v) for v in _kdr.split(","))
+    print("[mdp] run17p: actuator kd (back-EMF damping) randomization ON, range=%s" % (KD_RANDOMIZATION_RANGE,))
+_frr = os.environ.get("MICRODUCK_FRICTION_RANGE", "")
+if _frr:
+    JOINT_FRICTION_RANDOMIZATION_RANGE = tuple(float(v) for v in _frr.split(","))
+    print("[mdp] run17p: joint friction budget randomization range=%s" % (JOINT_FRICTION_RANDOMIZATION_RANGE,))
+# 2026-12-14 run17m: 执行器指令延迟随机化开关 (证据链: decel_fall/loop_probe.py "执行器延迟 6-12 步"变体)。
+# 为什么: 同一个在役 stand 策略, 指令延迟从训练口径 3-6 物理步(15-30ms)加宽到 6-12 步(30-60ms),
+# 同样复现真机静站抖动(0.08-0.11 vs 真机 0.15-0.21)和交接链摔(8-21%) —— 额外延迟是舵机增益之外的
+# 第二条失稳通路。仿真策略 50Hz(拍长 20ms); 真机策略环路频率与指令延迟都未实测(鸭子离线;
+# 注意黑匣子的 60ms 是记录间隔, 不是策略周期)。
+# MICRODUCK_ACT_DELAY="lo,hi" (物理步): 每 env 每回合在整数 [lo,hi] 均匀采一个延迟, 回合内不变。
+# (原训练: 所有 env 每物理步在 [3,6] 重采 = 抖动型)。不设则与以前相同。
+_adl = os.environ.get("MICRODUCK_ACT_DELAY", "")
+ACT_DELAY_RANGE = tuple(int(v) for v in _adl.split(",")) if _adl else None
+if ACT_DELAY_RANGE:
+    print("[mdp] run17m: actuator command-delay randomization ON (per-env constant), range=%s steps" % (ACT_DELAY_RANGE,))
 VELOCITY_PUSH_INTERVAL_S            = (3.0, 6.0)
 # Match velocity's ±0.3 (velocity was itself softened from ±0.5 in the 2026-07
 # audit). The push curriculum below still ramps 0 → ±0.08 → this final value so
@@ -590,6 +636,24 @@ def make_microduck_standup_env_cfg(
     cfg.observations["actor"].terms["joint_vel"].delay_max_lag = 1
     cfg.observations["actor"].terms["joint_vel"].delay_update_period = 0
 
+    # 2026-12-14 run17n: 关节速度观测改有色噪声 (证据链见 colored_noise.py 头注释)。
+    # 为什么: 真机 stand 槽静站时目标抖动 std(Δa)=0.28-0.30, 同一 ONNX 在仿真干净观测下
+    # 只有 0.03 → 输入被网络放大; 有色噪声 σ≈4 rad/s·τ=150ms 是目前唯一能在仿真里复现
+    # 真机松杆前栽的输入扰动 (scripts/decel_capture_gate.py: 同方差白噪声只摔 6-9%,
+    # 有色 31-44%)。原白噪声 ±0.25 (std 0.14) 比真机等效噪声小一个数量级以上。
+    # 真机 σ/τ 尚未实测 (黑匣子不记 velocities) → 训练时按区间随机化对冲。
+    # MICRODUCK_JV_NOISE="σmin,σmax,τmin,τmax" (rad/s, s); 不设则与以前完全相同。
+    _jvn = os.environ.get("MICRODUCK_JV_NOISE", "")
+    if _jvn:
+        from mjlab_microduck.tasks.colored_noise import Ar1NoiseCfg
+
+        _s0, _s1, _t0, _t1 = (float(v) for v in _jvn.split(","))
+        cfg.observations["actor"].terms["joint_vel"].noise = Ar1NoiseCfg(
+            sigma_range=(_s0, _s1), tau_range=(_t0, _t1)
+        )
+        print("[mdp] run17n: actor joint_vel obs noise = AR(1) colored, sigma U(%g,%g) rad/s, tau U(%g,%g) s"
+              % (_s0, _s1, _t0, _t1))
+
     # Deepcopy joint_pos/joint_vel per group (they share base-template objects) so
     # the encoder-bias `biased` flag below applies to the actor only.
     passive_excluded = SceneEntityCfg("robot", joint_names=(r"^(?!passive_).*",))
@@ -826,6 +890,20 @@ def make_microduck_standup_env_cfg(
                 "kp_range": kp_range,
                 "kd_range": kd_range,
             },
+        )
+
+    if ACT_DELAY_RANGE:
+        # run17m: ① 执行器 cfg —— 缓冲区长度覆盖到 hi, hold_prob=1.0 让采样器自己不再重采;
+        #        ② reset 事件 —— 每 env 每回合设一个常数延迟(排在 reset_base 之后: 实体 reset 会把延迟清 0)。
+        # 用 dataclasses.replace 生成新对象, 不就地改模块级常量 MICRODUCK_STANDUP_ROBOT_CFG。
+        # 注意: 注册 Backlash 任务时 backlash.make_backlash_variant 会再换一次机器人 cfg —— 那里会再套一次本设置。
+        import mjlab_microduck.tasks.actuator_gain_dr as _gain_dr
+        cfg.scene.entities["robot"] = _gain_dr.with_constant_delay_cfg(
+            cfg.scene.entities["robot"], ACT_DELAY_RANGE)
+        cfg.events["randomize_actuator_delay"] = EventTermCfg(
+            func=_gain_dr.randomize_delay_per_env,
+            mode="reset",
+            params={"asset_cfg": SceneEntityCfg("robot"), "lag_range": ACT_DELAY_RANGE},
         )
 
     if ENABLE_MASS_INERTIA_RANDOMIZATION:
