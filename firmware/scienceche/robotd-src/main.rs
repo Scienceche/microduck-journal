@@ -1955,6 +1955,15 @@ const STANDING_DWELL_ACTION_MAX_ENV: &str = "ROBOTD_STANDING_DWELL_ACTION_MAX";
 /// driving until the trunk is within this of plumb on both axes. Unset, blank or `0` is no gate.
 const STANDING_DWELL_TILT_DEG_ENV: &str = "ROBOTD_STANDING_DWELL_TILT_DEG";
 
+/// v4 (2026-12-14): the lean gate's per-axis limits, in degrees. [`STANDING_DWELL_FWD_DEG_ENV`]
+/// holds a duck tipping *forward* more than this; [`STANDING_DWELL_LAT_DEG_ENV`] one leaning
+/// more than this sideways. Each, when unset, blank or `0`, leaves that axis to the symmetric
+/// [`STANDING_DWELL_TILT_DEG_ENV`]. [`STANDING_DWELL_CALM_TICKS_ENV`]: a gated handover waits
+/// for this many calm ticks in a row; unset, blank or `0` is one tick, as in v3.
+const STANDING_DWELL_FWD_DEG_ENV: &str = "ROBOTD_STANDING_DWELL_FWD_DEG";
+const STANDING_DWELL_LAT_DEG_ENV: &str = "ROBOTD_STANDING_DWELL_LAT_DEG";
+const STANDING_DWELL_CALM_TICKS_ENV: &str = "ROBOTD_STANDING_DWELL_CALM_TICKS";
+
 /// The standing dwell asked for by [`STANDING_DWELL_ENV`]: `None` when unset, blank, or not a
 /// non-negative integer. A typo is reported by the caller and treated as off — it must never
 /// become a guess about when a robot changes networks.
@@ -1982,6 +1991,20 @@ fn parse_standing_dwell_action_max(raw: &str) -> Option<f32> {
 /// The lean gate asked for by [`STANDING_DWELL_TILT_DEG_ENV`], read like the action gate.
 fn parse_standing_dwell_tilt_deg(raw: &str) -> Option<f32> {
     parse_standing_dwell_action_max(raw)
+}
+
+/// v4: The per-axis lean gates, read like the symmetric one.
+fn parse_standing_dwell_fwd_deg(raw: &str) -> Option<f32> {
+    parse_standing_dwell_tilt_deg(raw)
+}
+
+fn parse_standing_dwell_lat_deg(raw: &str) -> Option<f32> {
+    parse_standing_dwell_tilt_deg(raw)
+}
+
+/// v4: The calm run asked for by [`STANDING_DWELL_CALM_TICKS_ENV`], read like the dwell.
+fn parse_standing_dwell_calm_ticks(raw: &str) -> Option<u32> {
+    parse_standing_dwell(raw)
 }
 
 fn try_controller(
@@ -2072,11 +2095,41 @@ fn try_controller(
                     );
                 }
                 controller.set_standing_dwell_tilt_deg(tilt.unwrap_or(0.0));
+                let raw_fwd = std::env::var(STANDING_DWELL_FWD_DEG_ENV).unwrap_or_default();
+                let fwd = parse_standing_dwell_fwd_deg(&raw_fwd);
+                if fwd.is_none() && !raw_fwd.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_fwd,
+                        "standing dwell forward lean gate: not a non-negative number of degrees; using none"
+                    );
+                }
+                controller.set_standing_dwell_fwd_deg(fwd.unwrap_or(0.0));
+                let raw_lat = std::env::var(STANDING_DWELL_LAT_DEG_ENV).unwrap_or_default();
+                let lat = parse_standing_dwell_lat_deg(&raw_lat);
+                if lat.is_none() && !raw_lat.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_lat,
+                        "standing dwell sideways lean gate: not a non-negative number of degrees; using none"
+                    );
+                }
+                controller.set_standing_dwell_lat_deg(lat.unwrap_or(0.0));
+                let raw_calm = std::env::var(STANDING_DWELL_CALM_TICKS_ENV).unwrap_or_default();
+                let calm = parse_standing_dwell_calm_ticks(&raw_calm);
+                if calm.is_none() && !raw_calm.trim().is_empty() {
+                    tracing::warn!(
+                        value = %raw_calm,
+                        "standing dwell calm ticks: not a non-negative tick count; using one"
+                    );
+                }
+                controller.set_standing_dwell_calm_ticks(calm.unwrap_or(0));
                 tracing::warn!(
                     standing_dwell_ticks = controller.standing_dwell_ticks(),
                     standing_dwell_action_max = controller.standing_dwell_action_max(),
                     standing_dwell_tilt_deg = controller.standing_dwell_tilt_deg(),
-                    "standing dwell: walk keeps a centred stick this many ticks before stand takes over (0 = prototype rule); action gate: walk's largest leg action must be at or under this (0 = none); lean gate: trunk must be within this many degrees of plumb on both axes (0 = none)"
+                    standing_dwell_fwd_deg = controller.standing_dwell_fwd_deg(),
+                    standing_dwell_lat_deg = controller.standing_dwell_lat_deg(),
+                    standing_dwell_calm_ticks = controller.standing_dwell_calm_ticks(),
+                    "standing dwell: walk keeps a centred stick this many ticks before stand takes over (0 = prototype rule); action gate: walk's largest leg action must be at or under this (0 = none); lean gate: trunk must be within this many degrees of plumb on both axes on any axis without its own gate (0 = none); forward lean gate: a duck tipping forward more than this many degrees is held (0 = use the lean gate); sideways lean gate: likewise for sideways (0 = use the lean gate); calm ticks: a gated handover waits for this many calm ticks in a row (0 = one)"
                 );
                 Ok(Some(controller))
             }

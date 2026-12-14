@@ -74,9 +74,15 @@ const LEG_ACTION_SLOTS: [usize; 10] = [0, 1, 2, 3, 4, 9, 10, 11, 12, 13];
 /// that is the prototype's rule, tick for tick.
 ///
 /// `calm` is the caller's verdict on the tick — walk's own last output under the action gate,
-/// the trunk upright under the lean gate ([`walk_is_calm`]) — and a gated handover waits past
-/// the dwell for a calm tick, but never past [`MAX_STANDING_DWELL_TICKS`], or a walk that never
-/// calms would park the standing network for good.
+/// the trunk within the lean gates ([`walk_is_calm`]) — and a gated handover waits past the
+/// dwell for `calm_needed` calm ticks in a row (`calm_run` carries that count and is advanced
+/// here; 0 or 1 is a single calm tick), but never past [`MAX_STANDING_DWELL_TICKS`], or a walk
+/// that never calms would park the standing network for good.
+///
+/// Why a run and not a tick (v4, 2026-12-14): in the simulator the trunk keeps swaying for the
+/// first second after the stick centres — the forward lean's 5–95% band is −6°…+7.6° at 0.5 s
+/// and only closes to −2.3°…+2.8° at 2 s (`decel_fall/release_probe.py`) — so one sample
+/// through plumb hands over a duck that is still moving.
 fn standing_after_dwell(
     in_band: bool,
     walk_driving: bool,
@@ -84,9 +90,12 @@ fn standing_after_dwell(
     calm: bool,
     gate: bool,
     band_ticks: &mut u32,
+    calm_needed: u32,
+    calm_run: &mut u32,
 ) -> bool {
     if !walk_driving || dwell == 0 {
         *band_ticks = 0;
+        *calm_run = 0;
         return in_band;
     }
     *band_ticks = if in_band {
@@ -94,22 +103,41 @@ fn standing_after_dwell(
     } else {
         0
     };
-    let gate_open = !gate || calm || *band_ticks >= MAX_STANDING_DWELL_TICKS;
+    // The stick leaving the band, or one off tick, starts the calm count over.
+    *calm_run = if gate && calm && in_band {
+        calm_run.saturating_add(1)
+    } else {
+        0
+    };
+    let gate_open = !gate
+        || *calm_run >= calm_needed.max(1)
+        || *band_ticks >= MAX_STANDING_DWELL_TICKS;
     in_band && *band_ticks > dwell && gate_open
 }
 
-/// Whether the trunk is upright enough to hand a standing network the duck: both leans —
-/// forward (`gravity[0]`) and sideways (`gravity[1]`) — within `max_deg` of plumb. `0.0` is no
-/// lean gate. A gravity that is not a direction — zero length, or not finite — is not upright:
-/// an unknown trunk must not be handed over.
+/// Whether the trunk may be handed to a standing network: the forward lean (`gravity[0]`,
+/// positive when tipping forward) under `fwd_deg`, and the sideways lean (`gravity[1]`) under
+/// `lat_deg` — an axis switched off by a value at or below zero, or not finite. A gravity that
+/// is not a direction — zero length, or not finite — never passes a gate that is on: an
+/// unknown trunk must not be handed over.
 ///
-/// The replica's recorded releases (2026-12-14, 104 handovers with the duplicates out, 8
-/// falls): 6 of the 8 came with the trunk leaning forward 3° or more at the instant the stick
-/// was centred, and one with it leaning 9.5° sideways; of the 88 released within 3° of plumb,
-/// 2 fell. A forward lean is the duck already tipping into its next step, and the walk network
-/// — the one that can step — is what catches it.
-fn trunk_upright(gravity: [f64; 3], max_deg: f32) -> bool {
-    if !(max_deg.is_finite() && max_deg > 0.0) {
+/// The forward limit is one-sided when `fwd_one_sided` is set: only a duck tipping *forward*
+/// is held. None of the replica's recorded falls started leaning back, and a backward lean is
+/// not a fall into the next step. With only the symmetric `ROBOTD_STANDING_DWELL_TILT_DEG` set
+/// it stays two-sided, as in v3.
+///
+/// Why two limits (v4, 2026-12-14). The replica's 104 recorded releases, duplicates out, 8
+/// falls: "forward 3°, sideways 6°" holds 7 of the 8 and lets 71 of the 96 standing releases
+/// through, where 3° on both axes holds the same 7 and lets only 36 through
+/// (`decel_fall/gate_variants.py`). And in the simulator the walk network, holding a centred
+/// stick, comes to rest with the trunk about 3.8° off plumb sideways, 5–95% band 2.7°…4.8°
+/// (`decel_fall/release_probe.py`); the replica sways ±5–6.6° sideways while it walks (8.8 min
+/// of blackbox, `decel_fall/walk_lean_stats.py`). A 3° sideways gate parks 92–95% of releases
+/// on the 5 s cap, which is no gate at all.
+fn trunk_within(gravity: [f64; 3], fwd_deg: f32, fwd_one_sided: bool, lat_deg: f32) -> bool {
+    let fwd_on = fwd_deg.is_finite() && fwd_deg > 0.0;
+    let lat_on = lat_deg.is_finite() && lat_deg > 0.0;
+    if !fwd_on && !lat_on {
         return true;
     }
     let sq = |v: f64| v * v;
@@ -117,16 +145,32 @@ fn trunk_upright(gravity: [f64; 3], max_deg: f32) -> bool {
     if !norm.is_finite() || !(0.5..=1.5).contains(&norm) {
         return false;
     }
-    let limit = f64::from(max_deg).to_radians();
-    [gravity[0], gravity[1]]
-        .iter()
-        .all(|g| (g / norm).clamp(-1.0, 1.0).asin().abs() <= limit)
+    let lean = |g: f64| (g / norm).clamp(-1.0, 1.0).asin();
+    let limit = |deg: f32| f64::from(deg).to_radians();
+    let forward = if !fwd_on {
+        true
+    } else if fwd_one_sided {
+        lean(gravity[0]) <= limit(fwd_deg)
+    } else {
+        lean(gravity[0]).abs() <= limit(fwd_deg)
+    };
+    let sideways = !lat_on || lean(gravity[1]).abs() <= limit(lat_deg);
+    forward && sideways
 }
 
 /// The caller's verdict for [`standing_after_dwell`]: walk's largest leg action under the
-/// action gate and the trunk upright under the lean gate — each gate only when it is configured.
-fn walk_is_calm(action_max: f32, last_leg_absmax: f32, gravity: [f64; 3], tilt_deg: f32) -> bool {
-    (action_max <= 0.0 || last_leg_absmax <= action_max) && trunk_upright(gravity, tilt_deg)
+/// action gate, and the trunk within the lean gates ([`trunk_within`]) — each gate only when
+/// it is configured.
+fn walk_is_calm(
+    action_max: f32,
+    last_leg_absmax: f32,
+    gravity: [f64; 3],
+    fwd_deg: f32,
+    fwd_one_sided: bool,
+    lat_deg: f32,
+) -> bool {
+    (action_max <= 0.0 || last_leg_absmax <= action_max)
+        && trunk_within(gravity, fwd_deg, fwd_one_sided, lat_deg)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -357,9 +401,18 @@ pub struct Controller {
     /// The standing dwell's action gate, in raw action units: `0.0` — the default — is no
     /// gate. See [`standing_after_dwell`].
     standing_dwell_action_max: f32,
-    /// The standing dwell's lean gate, in degrees off plumb on either axis: `0.0` — the
-    /// default — is no gate. See [`trunk_upright`].
+    /// The standing dwell's symmetric lean gate, in degrees off plumb on either axis: `0.0` —
+    /// the default — is no gate. Used for an axis only while that axis's own gate is off.
     standing_dwell_tilt_deg: f32,
+    /// v4 (2026-12-14): the forward lean gate in degrees, one-sided — only a duck tipping
+    /// forward is held. `0.0` is off, and the symmetric gate applies to this axis instead.
+    standing_dwell_fwd_deg: f32,
+    /// v4: the sideways lean gate in degrees, two-sided. `0.0` is off, as above.
+    standing_dwell_lat_deg: f32,
+    /// v4: how many calm ticks in a row a gated handover waits for; `0` is one tick (v3).
+    standing_dwell_calm_ticks: u32,
+    /// Consecutive ticks the gates have found calm while the stick was centred and walk drove.
+    stand_calm_ticks: u32,
 }
 
 impl Controller {
@@ -414,6 +467,10 @@ impl Controller {
             stand_band_ticks: 0,
             standing_dwell_action_max: 0.0,
             standing_dwell_tilt_deg: 0.0,
+            standing_dwell_fwd_deg: 0.0,
+            standing_dwell_lat_deg: 0.0,
+            standing_dwell_calm_ticks: 0,
+            stand_calm_ticks: 0,
         }
     }
 
@@ -463,6 +520,10 @@ impl Controller {
         self.stand_band_ticks = from.stand_band_ticks;
         self.standing_dwell_action_max = from.standing_dwell_action_max;
         self.standing_dwell_tilt_deg = from.standing_dwell_tilt_deg;
+        self.standing_dwell_fwd_deg = from.standing_dwell_fwd_deg;
+        self.standing_dwell_lat_deg = from.standing_dwell_lat_deg;
+        self.standing_dwell_calm_ticks = from.standing_dwell_calm_ticks;
+        self.stand_calm_ticks = from.stand_calm_ticks;
     }
 
     /// Reset the feedback state.
@@ -503,8 +564,9 @@ impl Controller {
     }
 
     /// Set the standing dwell's lean gate in degrees: past the dwell, walk keeps driving until
-    /// the trunk is within this of plumb on both axes ([`trunk_upright`]). `0.0` — and any
+    /// the trunk is within this of plumb on both axes ([`trunk_within`]). `0.0` — and any
     /// negative value, which cannot be meant — is no gate. Has no effect without a dwell.
+    /// An axis with its own gate set (v4) does not use it.
     pub fn set_standing_dwell_tilt_deg(&mut self, deg: f32) {
         self.standing_dwell_tilt_deg = if deg.is_finite() && deg > 0.0 {
             deg
@@ -513,9 +575,72 @@ impl Controller {
         };
     }
 
-    /// The standing dwell's lean gate in force; `0.0` is no gate.
+    /// The standing dwell's symmetric lean gate in force; `0.0` is no gate.
     pub fn standing_dwell_tilt_deg(&self) -> f32 {
         self.standing_dwell_tilt_deg
+    }
+
+    /// v4: Set the standing dwell's forward lean gate in degrees, one-sided — past the dwell,
+    /// walk keeps driving while the trunk tips forward more than this. `0.0` — and any negative
+    /// value, which cannot be meant — is off for this axis, which then falls back to the
+    /// symmetric gate. Has no effect without a dwell. See [`trunk_within`].
+    pub fn set_standing_dwell_fwd_deg(&mut self, deg: f32) {
+        self.standing_dwell_fwd_deg = if deg.is_finite() && deg > 0.0 {
+            deg
+        } else {
+            0.0
+        };
+    }
+
+    /// v4: The forward lean gate in force; `0.0` is off for this axis.
+    pub fn standing_dwell_fwd_deg(&self) -> f32 {
+        self.standing_dwell_fwd_deg
+    }
+
+    /// v4: Set the standing dwell's sideways lean gate in degrees, two-sided; off and fallback
+    /// as for the forward one.
+    pub fn set_standing_dwell_lat_deg(&mut self, deg: f32) {
+        self.standing_dwell_lat_deg = if deg.is_finite() && deg > 0.0 {
+            deg
+        } else {
+            0.0
+        };
+    }
+
+    /// v4: The sideways lean gate in force; `0.0` is off for this axis.
+    pub fn standing_dwell_lat_deg(&self) -> f32 {
+        self.standing_dwell_lat_deg
+    }
+
+    /// v4: Set how many calm ticks in a row a gated handover waits for — at 50 Hz, 10 is a
+    /// fifth of a second. `0` — the default — is one tick, the v3 rule. Clamped to
+    /// [`MAX_STANDING_DWELL_TICKS`]. Has no effect without a dwell and a gate.
+    pub fn set_standing_dwell_calm_ticks(&mut self, ticks: u32) {
+        self.standing_dwell_calm_ticks = ticks.min(MAX_STANDING_DWELL_TICKS);
+    }
+
+    /// v4: The calm run in force, after clamping; `0` is one tick.
+    pub fn standing_dwell_calm_ticks(&self) -> u32 {
+        self.standing_dwell_calm_ticks
+    }
+    /// The lean gate as the rule reads it: `(forward limit, forward is one-sided, sideways
+    /// limit)`. An axis with its own gate set uses it; otherwise the symmetric one, two-sided.
+    fn lean_gate(&self) -> (f32, bool, f32) {
+        let sym = self.standing_dwell_tilt_deg;
+        let fwd_own = self.standing_dwell_fwd_deg > 0.0;
+        let lat_own = self.standing_dwell_lat_deg > 0.0;
+        (
+            if fwd_own { self.standing_dwell_fwd_deg } else { sym },
+            fwd_own,
+            if lat_own { self.standing_dwell_lat_deg } else { sym },
+        )
+    }
+
+    /// Whether any lean gate is on.
+    fn lean_gate_on(&self) -> bool {
+        self.standing_dwell_tilt_deg > 0.0
+            || self.standing_dwell_fwd_deg > 0.0
+            || self.standing_dwell_lat_deg > 0.0
     }
 
     pub fn reset(&mut self) {
@@ -527,6 +652,7 @@ impl Controller {
         self.applied_target_filters = None;
         // The dwell setting survives a reset; a half-served dwell does not.
         self.stand_band_ticks = 0;
+        self.stand_calm_ticks = 0;
     }
 
     /// R17 explicitly returning HOME ends the skill as well as its inference episode.
@@ -798,15 +924,17 @@ impl Controller {
                         // Walk → standing is the only handover the dwell delays; body-pose mode
                         // below still forces the standing network, dwell or not.
                         // A tick is calm when every configured gate is satisfied: walk's own
-                        // output under the action gate, the trunk upright under the lean gate.
+                        // output under the action gate, the trunk within the lean gates.
+                        let (fwd_deg, fwd_one_sided, lat_deg) = self.lean_gate();
                         let calm = walk_is_calm(
                             self.standing_dwell_action_max,
                             last_leg_absmax,
                             sensors.imu.gravity,
-                            self.standing_dwell_tilt_deg,
+                            fwd_deg,
+                            fwd_one_sided,
+                            lat_deg,
                         );
-                        let gated = self.standing_dwell_action_max > 0.0
-                            || self.standing_dwell_tilt_deg > 0.0;
+                        let gated = self.standing_dwell_action_max > 0.0 || self.lean_gate_on();
                         let standing = standing_after_dwell(
                             in_band,
                             self.last_net == Some(Net::Walk),
@@ -814,6 +942,8 @@ impl Controller {
                             calm,
                             gated,
                             &mut self.stand_band_ticks,
+                            self.standing_dwell_calm_ticks,
+                            &mut self.stand_calm_ticks,
                         ) || (body_active && self.policy.has_standing());
                         if standing {
                             (Net::Stand, c, "stand".into())
@@ -1124,10 +1254,11 @@ mod tests {
     #[test]
     fn no_dwell_hands_over_at_once() {
         let mut band = 0;
-        assert!(standing_after_dwell(true, true, 0, false, false, &mut band));
+        let mut calm_run = 0;
+        assert!(standing_after_dwell(true, true, 0, false, false, &mut band, 0, &mut calm_run));
         assert_eq!(band, 0);
-        assert!(standing_after_dwell(true, false, 0, false, false, &mut band));
-        assert!(!standing_after_dwell(false, true, 0, false, false, &mut band));
+        assert!(standing_after_dwell(true, false, 0, false, false, &mut band, 0, &mut calm_run));
+        assert!(!standing_after_dwell(false, true, 0, false, false, &mut band, 0, &mut calm_run));
     }
 
     /// The dwell is walk keeping the centred stick for exactly `dwell` ticks: tick `dwell + 1`
@@ -1135,26 +1266,28 @@ mod tests {
     #[test]
     fn dwell_keeps_walk_for_exactly_dwell_ticks() {
         let mut band = 0;
+        let mut calm_run = 0;
         for _ in 0..5 {
-            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band, 0, &mut calm_run));
         }
         assert_eq!(band, 5);
-        assert!(standing_after_dwell(true, false, 5, false, false, &mut band));
+        assert!(standing_after_dwell(true, false, 5, false, false, &mut band, 0, &mut calm_run));
     }
 
     /// A stick moved again during the dwell restarts it: the duck is travelling once more.
     #[test]
     fn dwell_restarts_when_the_stick_moves_again() {
         let mut band = 0;
+        let mut calm_run = 0;
         for _ in 0..3 {
-            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band, 0, &mut calm_run));
         }
-        assert!(!standing_after_dwell(false, true, 5, false, false, &mut band));
+        assert!(!standing_after_dwell(false, true, 5, false, false, &mut band, 0, &mut calm_run));
         assert_eq!(band, 0);
         for _ in 0..5 {
-            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band));
+            assert!(!standing_after_dwell(true, true, 5, false, false, &mut band, 0, &mut calm_run));
         }
-        assert!(standing_after_dwell(true, true, 5, false, false, &mut band));
+        assert!(standing_after_dwell(true, true, 5, false, false, &mut band, 0, &mut calm_run));
     }
 
     /// Only walk → standing waits. A controller that has not been travelling — fresh, or just
@@ -1163,34 +1296,53 @@ mod tests {
     #[test]
     fn dwell_never_delays_an_entry_that_was_not_walking() {
         let mut band = 7;
-        assert!(standing_after_dwell(true, false, 50, false, false, &mut band));
+        let mut calm_run = 0;
+        assert!(standing_after_dwell(true, false, 50, false, false, &mut band, 0, &mut calm_run));
         assert_eq!(band, 0);
-        assert!(!standing_after_dwell(false, false, 50, false, false, &mut band));
+        assert!(!standing_after_dwell(false, false, 50, false, false, &mut band, 0, &mut calm_run));
     }
 
     #[test]
     fn dwell_counter_saturates_instead_of_wrapping() {
         let mut band = u32::MAX;
-        assert!(!standing_after_dwell(true, true, u32::MAX, false, false, &mut band));
+        let mut calm_run = 0;
+        assert!(!standing_after_dwell(true, true, u32::MAX, false, false, &mut band, 0, &mut calm_run));
         assert_eq!(band, u32::MAX);
     }
 
-    /// The lean gate measures both leans off the observed gravity, forward and sideways; a
-    /// gravity that is not a direction is not upright; with no gate configured anything is.
+    /// v4: the lean gate measures each lean off the observed gravity under its own limit. The
+    /// symmetric setting is two-sided on both axes; the per-axis forward setting holds only a
+    /// duck tipping forward — none of the recorded falls started leaning back. A gravity that is
+    /// not a direction never passes a gate that is on; with every gate off anything passes.
     #[test]
-    fn trunk_upright_measures_both_leans() {
-        let leaning = |deg: f64| [deg.to_radians().sin(), 0.0, -deg.to_radians().cos()];
-        assert!(trunk_upright(leaning(3.9), 4.0));
-        assert!(!trunk_upright(leaning(3.9), 3.0));
-        assert!(!trunk_upright(leaning(-3.9), 3.0), "leaning back is leaning too");
-        assert!(trunk_upright(leaning(-3.9), 4.0));
-        let sideways = [0.0, 5.0f64.to_radians().sin(), -5.0f64.to_radians().cos()];
-        assert!(!trunk_upright(sideways, 3.0), "sideways");
-        let nearly = [0.0, 2.0f64.to_radians().sin(), -2.0f64.to_radians().cos()];
-        assert!(trunk_upright(nearly, 3.0));
-        assert!(trunk_upright([f64::NAN, 0.0, -1.0], 0.0), "no gate: anything passes");
-        assert!(!trunk_upright([f64::NAN, 0.0, -1.0], 3.0), "not a direction: not upright");
-        assert!(!trunk_upright([0.0, 0.0, 0.0], 3.0), "no gravity: not upright");
+    fn trunk_within_measures_each_lean() {
+        let lean = |fwd_deg: f64, lat_deg: f64| {
+            let (f, l) = (fwd_deg.to_radians(), lat_deg.to_radians());
+            [f.sin() * l.cos(), l.sin(), -f.cos() * l.cos()]
+        };
+        // Symmetric — the v3 setting: both leans two-sided.
+        assert!(trunk_within(lean(3.9, 0.0), 4.0, false, 4.0));
+        assert!(!trunk_within(lean(3.9, 0.0), 3.0, false, 3.0));
+        assert!(!trunk_within(lean(-3.9, 0.0), 3.0, false, 3.0), "leaning back is leaning too");
+        assert!(!trunk_within(lean(0.0, 5.0), 3.0, false, 3.0), "sideways");
+        assert!(trunk_within(lean(0.0, 2.0), 3.0, false, 3.0));
+        // Per-axis: forward one-sided at 3°, sideways at 6°.
+        assert!(trunk_within(lean(0.0, 3.8), 3.0, true, 6.0), "the walk network's resting sideways lean passes");
+        assert!(trunk_within(lean(0.0, 5.9), 3.0, true, 6.0));
+        assert!(!trunk_within(lean(3.8, 0.0), 3.0, true, 6.0), "tipping forward is held");
+        assert!(trunk_within(lean(2.9, 0.0), 3.0, true, 6.0));
+        assert!(trunk_within(lean(-3.8, 0.0), 3.0, true, 6.0), "leaning back is not a fall into the next step");
+        assert!(!trunk_within(lean(0.0, 6.4), 3.0, true, 6.0), "sideways past 6° is held");
+        assert!(!trunk_within(lean(0.0, -6.4), 3.0, true, 6.0), "either way");
+        // One axis set: the other is off.
+        assert!(trunk_within(lean(0.0, 20.0), 0.0, true, 0.0), "no gate: anything passes");
+        assert!(trunk_within(lean(20.0, 20.0), 0.0, true, 0.0));
+        assert!(!trunk_within(lean(20.0, 0.0), 3.0, true, 0.0), "forward only");
+        assert!(trunk_within(lean(0.0, 20.0), 3.0, true, 0.0), "forward only: sideways is off");
+        assert!(trunk_within(lean(20.0, 0.0), 0.0, true, 6.0), "sideways only: forward is off");
+        assert!(!trunk_within(lean(0.0, 20.0), 0.0, true, 6.0), "sideways only");
+        assert!(!trunk_within([f64::NAN, 0.0, -1.0], 3.0, true, 6.0), "not a direction: not upright");
+        assert!(!trunk_within([0.0, 0.0, 0.0], 0.0, true, 6.0), "no gravity: not upright");
     }
 
     /// The verdict handed to the rule: both gates when both are set, each gate alone when it is
@@ -1198,17 +1350,18 @@ mod tests {
     #[test]
     fn lean_and_action_gates_each_hold_the_handover() {
         let plumb = [0.0, 0.0, -1.0];
-        assert!(!walk_is_calm(0.45, 0.2, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 3.0), "leaning: not calm though the legs are");
-        assert!(!walk_is_calm(0.45, 0.8, plumb, 3.0), "upright, big action: not calm");
-        assert!(walk_is_calm(0.45, 0.2, plumb, 3.0), "upright and calm: calm");
-        assert!(walk_is_calm(0.0, 9.0, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 0.0), "no gates: nothing to wait for");
-        assert!(walk_is_calm(0.45, 0.2, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 0.0), "lean gate off: the action alone decides");
-        assert!(walk_is_calm(0.0, 9.0, plumb, 3.0), "action gate off: the lean alone decides");
+        assert!(!walk_is_calm(0.45, 0.2, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 3.0, false, 3.0), "leaning: not calm though the legs are");
+        assert!(!walk_is_calm(0.45, 0.8, plumb, 3.0, false, 3.0), "upright, big action: not calm");
+        assert!(walk_is_calm(0.45, 0.2, plumb, 3.0, false, 3.0), "upright and calm: calm");
+        assert!(walk_is_calm(0.0, 9.0, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 0.0, false, 0.0), "no gates: nothing to wait for");
+        assert!(walk_is_calm(0.45, 0.2, [5.0f64.to_radians().sin(), 0.0, -5.0f64.to_radians().cos()], 0.0, false, 0.0), "lean gate off: the action alone decides");
+        assert!(walk_is_calm(0.0, 9.0, plumb, 3.0, false, 3.0), "action gate off: the lean alone decides");
         let mut band = 0;
+        let mut calm_run = 0;
         for _ in 0..5 {
-            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 0, &mut calm_run));
         }
-        assert!(standing_after_dwell(true, true, 3, true, true, &mut band), "a calm tick hands over");
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band, 0, &mut calm_run), "a calm tick hands over");
     }
 
     /// With an action gate set, walk is held past the dwell until its own last output is under
@@ -1216,36 +1369,182 @@ mod tests {
     #[test]
     fn action_gate_holds_until_walk_calms_down() {
         let mut band = 0;
+        let mut calm_run = 0;
         for _ in 0..10 {
-            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 0, &mut calm_run));
         }
         assert_eq!(band, 10);
-        assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
-        assert!(standing_after_dwell(true, true, 3, true, true, &mut band), "calm: hand over");
+        assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 0, &mut calm_run));
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band, 0, &mut calm_run), "calm: hand over");
 
         let mut band = 0;
+
+        let mut calm_run = 0;
         for _ in 0..(MAX_STANDING_DWELL_TICKS - 1) {
-            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band));
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 0, &mut calm_run));
         }
         assert_eq!(band, MAX_STANDING_DWELL_TICKS - 1);
         assert!(
-            standing_after_dwell(true, true, 3, false, true, &mut band),
+            standing_after_dwell(true, true, 3, false, true, &mut band, 0, &mut calm_run),
             "cap: hand over even though walk never calmed"
         );
+    }
+
+    /// v4: a gated handover waits for `calm_needed` calm ticks in a row, not one — the trunk
+    /// sways for a second or so after the stick centres — and an off tick, or the stick leaving
+    /// the band, starts the count over. With no gate on there is nothing to wait for, and the
+    /// cap still hands over if calm never lasts that long.
+    #[test]
+    fn a_gate_needs_calm_ticks_in_a_row() {
+        let (mut band, mut calm_run) = (0, 0);
+        for _ in 0..3 {
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 3, &mut calm_run));
+        }
+        assert_eq!(calm_run, 0);
+        assert!(!standing_after_dwell(true, true, 3, true, true, &mut band, 3, &mut calm_run), "one calm tick");
+        assert!(!standing_after_dwell(true, true, 3, true, true, &mut band, 3, &mut calm_run), "two calm ticks");
+        assert_eq!(calm_run, 2);
+        assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 3, &mut calm_run), "off again: start over");
+        assert_eq!(calm_run, 0);
+        assert!(!standing_after_dwell(true, true, 3, true, true, &mut band, 3, &mut calm_run));
+        assert!(!standing_after_dwell(false, true, 3, true, true, &mut band, 3, &mut calm_run), "stick off centre");
+        assert_eq!((band, calm_run), (0, 0));
+        for _ in 0..3 {
+            assert!(!standing_after_dwell(true, true, 3, true, true, &mut band, 3, &mut calm_run), "the dwell first");
+        }
+        assert_eq!(calm_run, 3);
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band, 3, &mut calm_run), "dwell served, calm all through");
+        let (mut band, mut calm_run) = (0, 0);
+        for _ in 0..3 {
+            assert!(!standing_after_dwell(true, true, 3, true, false, &mut band, 10, &mut calm_run));
+        }
+        assert!(standing_after_dwell(true, true, 3, true, false, &mut band, 10, &mut calm_run), "no gate: nothing to wait for");
+        assert_eq!(calm_run, 0, "no gate: nothing is counted");
+        let (mut band, mut calm_run) = (0, 0);
+        for _ in 0..(MAX_STANDING_DWELL_TICKS - 1) {
+            assert!(!standing_after_dwell(true, true, 3, false, true, &mut band, 50, &mut calm_run));
+        }
+        assert!(standing_after_dwell(true, true, 3, false, true, &mut band, 50, &mut calm_run), "cap: hand over though calm never lasted");
     }
 
     /// The gate never acts before the dwell is served: a calm walk still waits its ticks.
     #[test]
     fn action_gate_does_not_shorten_the_dwell() {
         let mut band = 0;
+        let mut calm_run = 0;
         for _ in 0..3 {
-            assert!(!standing_after_dwell(true, true, 3, true, true, &mut band));
+            assert!(!standing_after_dwell(true, true, 3, true, true, &mut band, 0, &mut calm_run));
         }
-        assert!(standing_after_dwell(true, true, 3, true, true, &mut band));
+        assert!(standing_after_dwell(true, true, 3, true, true, &mut band, 0, &mut calm_run));
     }
 
     /// The setting is off unless asked for, clamped, kept across a reset and carried across a
     /// controller replacement — while a half-served dwell is not.
+    /// End to end, v4: with a calm run asked for, two calm ticks in a row still leave walk on the
+    /// stick; the third hands over.
+    #[test]
+    #[ignore = "requires ONNX Runtime >= 1.23"]
+    fn a_calm_run_hands_over_only_after_calm_ticks_in_a_row() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../duck-control/tests/fixtures");
+        let mut controller = Controller::new(
+            Policy::load(
+                &duck_control::policy::PolicyPaths {
+                    walk: fixtures.join("lstm.onnx"),
+                    stand: Some(fixtures.join("feedforward.onnx")),
+                    ..Default::default()
+                },
+                0.05,
+            )
+            .unwrap(),
+            Tuning::default(),
+            SkillTuning::default(),
+        );
+        controller.set_standing_dwell_ticks(2);
+        controller.set_standing_dwell_action_max(0.5);
+        controller.set_standing_dwell_calm_ticks(3);
+        let sensors = duck_control::Sensors::default();
+        let drive = Command {
+            twist: [0.3, 0.0, 0.0],
+            ..Default::default()
+        };
+        let centre = Command::default();
+        let label = |controller: &mut Controller, command: &Command| {
+            controller
+                .step(&sensors, command, false, 0.02, 1.0)
+                .unwrap()
+                .label
+                .to_string()
+        };
+
+        assert_eq!(label(&mut controller, &drive), "walk");
+        // Ticks 1–2 are the dwell.
+        for tick in 1..=2 {
+            controller.last_action = [0.0; ACTION_LEN];
+            controller.last_action[3] = 2.0;
+            assert_eq!(label(&mut controller, &centre), "walk", "dwell tick {tick}");
+        }
+        // Ticks 3–4: the legs are calm, but only one and two calm ticks in a row.
+        for run in 1..=2 {
+            controller.last_action = [0.0; ACTION_LEN];
+            assert_eq!(label(&mut controller, &centre), "walk", "calm tick {run} of 3");
+        }
+        controller.last_action = [0.0; ACTION_LEN];
+        assert_eq!(label(&mut controller, &centre), "stand", "third calm tick in a row");
+    }
+
+    /// End to end, v4: a 4° sideways lean passes a 6° sideways gate, a 4° forward lean is held
+    /// by the 3° forward gate, and 4° back is let through — the forward gate is one-sided.
+    #[test]
+    #[ignore = "requires ONNX Runtime >= 1.23"]
+    fn per_axis_lean_gates_hold_only_what_they_are_set_to() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../duck-control/tests/fixtures");
+        let mut controller = Controller::new(
+            Policy::load(
+                &duck_control::policy::PolicyPaths {
+                    walk: fixtures.join("lstm.onnx"),
+                    stand: Some(fixtures.join("feedforward.onnx")),
+                    ..Default::default()
+                },
+                0.05,
+            )
+            .unwrap(),
+            Tuning::default(),
+            SkillTuning::default(),
+        );
+        controller.set_standing_dwell_ticks(1);
+        controller.set_standing_dwell_fwd_deg(3.0);
+        controller.set_standing_dwell_lat_deg(6.0);
+        let mut sensors = duck_control::Sensors::default();
+        let drive = Command {
+            twist: [0.3, 0.0, 0.0],
+            ..Default::default()
+        };
+        let centre = Command::default();
+        let label = |controller: &mut Controller, sensors: &duck_control::Sensors, command: &Command| {
+            controller
+                .step(sensors, command, false, 0.02, 1.0)
+                .unwrap()
+                .label
+                .to_string()
+        };
+        // One tick walking, then the centred stick with the trunk at `gravity`: the first
+        // centred tick is the dwell, the second is the verdict.
+        let mut verdict = |controller: &mut Controller, gravity: [f64; 3]| -> String {
+            sensors.imu.gravity = [0.0, 0.0, -1.0];
+            assert_eq!(label(controller, &sensors, &drive), "walk");
+            controller.last_action = [0.0; ACTION_LEN];
+            sensors.imu.gravity = gravity;
+            assert_eq!(label(controller, &sensors, &centre), "walk", "the dwell tick");
+            label(controller, &sensors, &centre)
+        };
+        let d = 4.0f64.to_radians();
+        assert_eq!(verdict(&mut controller, [0.0, d.sin(), -d.cos()]), "stand", "4° sideways passes a 6° sideways gate");
+        assert_eq!(verdict(&mut controller, [d.sin(), 0.0, -d.cos()]), "walk", "4° forward is held by the 3° forward gate");
+        assert_eq!(verdict(&mut controller, [-d.sin(), 0.0, -d.cos()]), "stand", "4° back is let through: the forward gate is one-sided");
+    }
+
     #[test]
     #[ignore = "requires ONNX Runtime >= 1.23"]
     fn dwell_setting_is_clamped_and_carries_over_but_a_half_served_dwell_does_not() {
@@ -1288,6 +1587,17 @@ mod tests {
         assert_eq!(old.standing_dwell_tilt_deg(), 0.0, "not finite: off");
         old.set_standing_dwell_tilt_deg(3.0);
         assert_eq!(old.standing_dwell_tilt_deg(), 3.0);
+        assert_eq!(old.standing_dwell_fwd_deg(), 0.0, "v4: no per-axis gate unless asked for");
+        assert_eq!(old.standing_dwell_lat_deg(), 0.0);
+        assert_eq!(old.standing_dwell_calm_ticks(), 0, "v4: one calm tick unless asked for more");
+        old.set_standing_dwell_fwd_deg(-2.0);
+        assert_eq!(old.standing_dwell_fwd_deg(), 0.0, "negative: off");
+        old.set_standing_dwell_lat_deg(f32::NAN);
+        assert_eq!(old.standing_dwell_lat_deg(), 0.0, "not a number: off");
+        old.set_standing_dwell_fwd_deg(3.0);
+        old.set_standing_dwell_lat_deg(6.0);
+        old.set_standing_dwell_calm_ticks(u32::MAX);
+        assert_eq!(old.standing_dwell_calm_ticks(), MAX_STANDING_DWELL_TICKS);
         old.set_standing_dwell_ticks(u32::MAX);
         assert_eq!(old.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
         old.step(&sensors, &drive, false, 0.02, 1.0).unwrap();
@@ -1298,10 +1608,15 @@ mod tests {
         assert_eq!(replacement.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
         assert_eq!(replacement.standing_dwell_action_max(), 0.45, "the gate carries over too");
         assert_eq!(replacement.standing_dwell_tilt_deg(), 3.0, "the lean gate carries over too");
+        assert_eq!(replacement.standing_dwell_fwd_deg(), 3.0, "v4: the per-axis gates carry over too");
+        assert_eq!(replacement.standing_dwell_lat_deg(), 6.0);
+        assert_eq!(replacement.standing_dwell_calm_ticks(), MAX_STANDING_DWELL_TICKS, "v4: the calm run carries over too");
+        assert_eq!(replacement.stand_calm_ticks, old.stand_calm_ticks, "v4: the half-served calm run carries over with the dwell");
         assert_eq!(replacement.stand_band_ticks, 1);
         replacement.reset();
         assert_eq!(replacement.standing_dwell_ticks(), MAX_STANDING_DWELL_TICKS);
         assert_eq!(replacement.stand_band_ticks, 0);
+        assert_eq!(replacement.stand_calm_ticks, 0, "v4: a half-served calm run does not survive a reset either");
     }
 
     /// End to end with real (fixture) networks, read off the labels the state stream carries.
