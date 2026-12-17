@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """鸭子统一中控台 — :8090 一个入口访问所有工具。
 
-面板: 仪表盘(状态总览) | 手柄(实时监视+配对) | 标定(校零/扭矩) | 黑匣子(事件) | 服务
+面板: 仪表盘(状态总览) | 手柄(实时监视+配对) | 标定(校零/扭矩) | 录音台(咪头录音/回放) | 黑匣子(事件) | 服务
 """
 import http.server
 import json
@@ -52,6 +52,7 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 <a href="#" onclick="show('dash')" id="nav-dash" class="active">📊 仪表盘</a>
 <a href="#" onclick="show('pad')" id="nav-pad">🎮 手柄监视</a>
 <a href="#" onclick="show('calib')" id="nav-calib">🔧 标定台</a>
+<a href="#" onclick="show('rec')" id="nav-rec">🎙️ 录音台</a>
 <a href="#" onclick="show('pair')" id="nav-pair">🔗 蓝牙配对</a>
 <a href="#" onclick="show('blackbox')" id="nav-blackbox">📦 黑匣子</a>
 <a href="#" onclick="show('train')" id="nav-train">🏃 训练台</a>
@@ -80,6 +81,7 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 <button onclick="api('robot.relax')">⏹ 松开/停止</button>
 <button onclick="location.href='http://DUCK:8091'">🎮 手柄监视</button>
 <button onclick="location.href='http://DUCK:8085'">🔧 标定台</button>
+<button onclick="show('rec')">🎙️ 录音台</button>
 <button onclick="poseGrab()">🎥 抓问题姿态</button>
 </div></div>
 <div class="panel"><h2>系统日志</h2><div class="log" id="syslog">等待数据...</div></div>
@@ -93,6 +95,11 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 <!-- 标定（iframe 嵌入 :8085） -->
 <div id="page-calib" class="hidden">
 <iframe src="http://DUCK:8085"></iframe>
+</div>
+
+<!-- 录音台（iframe 嵌入 :8088, rec-button.service；2026-12-18） -->
+<div id="page-rec" class="hidden">
+<iframe src="http://DUCK:8088"></iframe>
 </div>
 
 <!-- 配对（iframe 嵌入 :8086） -->

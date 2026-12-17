@@ -1,0 +1,15 @@
+[Unit]
+Description=Duck mic recording page (rec_button.py, port 8088) - test tool added 2026-12-18
+# 为什么要有这个 unit: 2026-12-18 00:25 鸭子因电池跌落重启, nohup 起的录音台随之消失, 用户再点页面就是“连接不上鸭子”。
+# 回退: systemctl disable --now rec-button && rm /etc/systemd/system/rec-button.service
+After=network-online.target tlv320-gain.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root
+ExecStart=/usr/bin/python3 /root/rec_button.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

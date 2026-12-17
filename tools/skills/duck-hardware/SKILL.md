@@ -15,7 +15,7 @@ description: 鸭子硬件资料索引 + HAT 板速查。当用户提到 HAT 板�
 | **HAT 是哪一版？** | **C1，批次 ASE01187-C1**（Wago 按压端子、BMI088）。不是 D1！证据见第 2 节 |
 | **外接麦克风接哪？** | **只有 J2 / J9**（三个 2 位 Wago 端子中空着的两个）。**J1 是喇叭（功放输出），接咪会烧** |
 | **J2/J9 脚定义？** | pin1=GND，pin2=信号+偏置（C1 上 10k 上拉到 +5V，专为两线驻极体设计） |
-| **软件开哪路？** | 板载咪=`Mic3R`，J9=`Line1R`，J2=`Line1L`（amixer 命令在 `references/hat-audio.md` §6） |
+| **软件开哪路？** | 通路对应：板载咪=`Mic3R`，J9=`Line1R`，J2=`Line1L`。官方 amixer 命令在 `references/hat-audio.md` §6；**复刻机没有 mixer**，用 `mic_route.sh on` 写寄存器（12-18 实测 J2=左、J9=右；板载 MEMS 无输出），见 §10 |
 | **板载 IMU？** | BMI088（0x19/0x68 应答，贴了但软件不用）；姿态数据走躯干 imu_to_dxl 板（总线 ID 200） |
 | **LED/灯珠（SK6812/WS2812）接哪？** | **HAT 无任何灯接口**；需主控侧加驱动件，推荐 USB 小板方案 → 读 `references/led-add-on.md` |
 | **I²C 总线？** | `/dev/i2c-10`（hat_i2c_main）：0x18 codec / 0x19+0x68 BMI088 / 0x29 ToF / 0x50 无应答(EEPROM DNP 正常) |
