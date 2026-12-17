@@ -181,7 +181,9 @@ def shadow_report():
 def show_report(r1, r2):
     keys = ("active", "sha256", "running_secs", "falls", "inferred", "invalid", "rate_hz", "missed", "rss", "elapsed_ms_mean")
     for name, r in (("第 1 次", r1), ("第 2 次", r2)):
-        if "error" in r:
+        if r is None:      # 2026-12-15 22:55 实测: 影子没启动时 robot.shadowReport 返回 null (shadow_stand 与 stand 同包时的预期行为), 之前没判空直接崩
+            print("      影子报告 %s: null —— 影子没在跑 (当前 shadow_stand 与 stand 是同一个包, 预期行为)" % name)
+        elif "error" in r:
             print("      影子报告 %s: 读不到 — %s" % (name, r["error"][:160]))
         else:
             brief = {k: (str(v)[:16] if k == "sha256" else v) for k, v in r.items() if k in keys}
