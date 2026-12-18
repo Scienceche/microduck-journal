@@ -6,7 +6,7 @@
 | 文件 | 鸭子上的位置 | 作用 |
 |---|---|---|
 | `rec_button.py` | `/root/rec_button.py` | 录音台页面 + API（stdlib，端口 8088）。录完给四态判定：没信号 / 削顶 / 只有底噪 / 有声音，并显示左右各高出底噪多少 dB |
-| `rec-button.service` | `/etc/systemd/system/rec-button.service` | 开机自启（2026-12-18 00:28 装；截至装好当天还没经历过真实重启） |
+| `rec-button.service` | `/etc/systemd/system/rec-button.service` | 开机自启。**不要加 `After=tlv320-gain.service`**（它排在 multi-user.target 之后，会成排序环，开机时 systemd 直接删掉本单元的启动任务 —— 12-18 晚第一次真实开机就是这么没起来的，23:39 去掉 `After=` 重装；旧 unit 备份 `rec-button.service.bak-cycle-20261218`）。改完 unit 后下一次真实重启要核对：日志 `ordering cycle` 0 行、`systemctl is-active rec-button` = active |
 | `mic_route.sh` | `/root/mic_route.sh` | 录音路由 `mic_route.sh on\|off`：reg 0x13/0x16 = 0x74，PGA 12 dB（0x18）。回退备份 `/root/mic_route.sh.bak-pga20-20261218` |
 | `page_check.py` | 只在电脑 | **部署前必跑**：抽出页面脚本交给 `node --check`；给了 wav 就用真实录音走一遍服务端判定 |
 | `cdp_phone_test.mjs` | 只在电脑 | 真实点击验收：手机视口 390×760 的独立页（录音 → 停止 → 回放），出 4 张截图 |

@@ -183,7 +183,8 @@ J2/J9 两路偏置独立，可各插一颗 6027 做左右双麦/粗略声向。
 
 ### 10.4 工具与部署
 
-- 录音台：`/root/rec_button.py`，服务 `rec-button.service`（:8088，开机自启；2026-12-18 装，截至当天还没经历过真实重启）；
+- 录音台：`/root/rec_button.py`，服务 `rec-button.service`（:8088，开机自启）。**unit 不能写 `After=tlv320-gain.service`** ——
+  它是 `After=multi-user.target` 的，会成排序环，开机时 systemd 直接删掉录音台的启动任务（12-18 晚已踩；修后仍待一次真实重启确认）；
   中控台（:8090）「🎙️ 录音台」页签用 iframe 嵌入（补丁 `panel/calib-panel/patch_duck_console_rec.py`）。
 - 部署录音台前必跑 `python panel/rec-panel/page_check.py rec_button.py`（页面脚本 `node --check` + 用真实录音走一遍判定），
   部署后用 `cdp_phone_test.mjs` / `cdp_console_rec_test.mjs` 真实点击并看截图。

@@ -1,8 +1,11 @@
 [Unit]
 Description=Duck mic recording page (rec_button.py, port 8088) - test tool added 2026-12-18
-# 为什么要有这个 unit: 2026-12-18 00:25 鸭子因电池跌落重启, nohup 起的录音台随之消失, 用户再点页面就是“连接不上鸭子”。
+# 为什么要有这个 unit: 2026-12-18 00:25 鸭子因用户换电池重启, nohup 起的录音台随之消失, 用户再点页面就是“连接不上鸭子”。
+# 不要写 After=tlv320-gain.service: 那个单元是 After=multi-user.target 的, 而本单元由 multi-user.target 拉起 → 开机排序成环,
+#   systemd 会直接删掉本单元的启动任务 (2026-12-18 23:32 开机已发生, 日志: "Found ordering cycle … Job rec-button.service/start deleted")。
+#   录音台启动时不需要 codec 就绪, 开始录音那一刻才跑 mic_route.sh on。
+# 开机后 30 s 内就开始录音的话, tlv320-gain 的初始化可能把路由冲掉 (表现为“没信号”), 重录即可。
 # 回退: systemctl disable --now rec-button && rm /etc/systemd/system/rec-button.service
-After=network-online.target tlv320-gain.service
 
 [Service]
 Type=simple
