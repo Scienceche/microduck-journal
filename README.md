@@ -7,7 +7,7 @@
 
 > 私人仓库 · 每日自动同步自工作目录 `E:\c1349\复刻microduck`
 
-## 当前状态（2026-12-18）
+## 当前状态（2026-12-19）
 
 | 子系统 | 状态 |
 |---|---|
@@ -22,9 +22,10 @@
 | 摄像头（IMX219 CSI） | ✅ mediad WebRTC 全链路上机：1080p30@4Mbps 硬编 + rkaiq 3A（WB/DNR）+ 曝光上限两轮调优（12-11：HARD_LINES 1750/MAX_DIGITAL 64x；luma 47→82 收敛，暗区亮 4 倍，用户认可亮度）。残余"糊白"=灯带高光溢出（27.6x 增益下传感器只看 3.6% 量程，单帧物理极限，已确认非算法涂抹）；细节保留完好 |
 | 电源 | ⚠️ 12-04 死机根因=电池接触不良（已处理待复测）；12-07 上线三层掉电防护：config_guard 自愈+条件式 sed+data=journal；充电器 8.07V 假满电疑问待查；**12-14 深夜（§8.21 (4)）：这块电池空载仪表盘口径 7.95 V，站起并开策略 7.56 V，几分钟后 7.39 → 7.25 V（最低舵机 6.8 V）；23:14:20–23:15:00 整机断电、日志无任何关机记录 —— 上机前先充满（建议仪表盘 ≥ 8.2 V），< 7.8 V 不开工**；**12-15 凌晨：整段遥控在最低舵机 6.8–7.7 V 下进行，7 次欠压事件（其中 5 次发生在走路中、鸭子还站着的时候），鸭子 01:30 后关机 —— 充电器问题不解决，后面的基线都不算数**。**12-18：满电口径按用户 12-15 的决定 = 仪表盘 8 V（电池分摊后不再要求 8.2 V）** |
 | 工作目录 | ✅ 12-12 迁移战役完成：`duck_work` + Rust 工具链 + `imu_build` + xpack13 + `fr_work`（31232 文件全量哈希校验）全部落 E 盘；swdist/xt 按用户指令删除。**C 盘 91%→81%，净清 20G（39G 可用）**。新会话一律走 E 盘（`E:\duck_work`/`E:\rust`/`E:\imu_build`/`E:\fr_work`）；C 盘 `~\.cargo`/`~\.rustup` 留 junction 兼容层。校验链与工具脚本见 12-12 迁移记录 |
-| HAT 音频（喇叭 J1，咪头 J2 / J9） | ✅ **放音 + 录音链路通（12-17/18 记录）**：codec 走自建 `hat-audio.dtbo`（dummy codec，`hw:0,0`，**没有 mixer**），寄存器由 `/root/audio/tlv320_init.py` + `mic_route.sh on` 配置；两线驻极体实测 **J2 = 左、J9 = 右**，待机底噪左右 −35.6 dBFS（头部风扇，1–3 kHz 宽带），说话高出底噪 7–17 dB；录音 PGA 12 dB（20 dB 时正常说话只剩 0.4 dB 削顶余量）。录音台是开机自启服务 `rec-button.service`（:8088），并已进**中控台「🎙️ 录音台」页签**（12-18）。⚠️ 未做：舵机动态底噪（需 ≥ 7.8 V + 用户在场）、板载 MEMS（MK1）没有输出（原因未查，不会混进 J2/J9 录音）、codec 低增益非线性机理。**`rec-button.service` 12-18 晚第一次真实开机没起来**（unit 的 `After=tlv320-gain.service` 与它的 `After=multi-user.target` 成环，systemd 直接删了启动任务），23:39 去掉 `After=` 重装并当场恢复，**仍待下一次真实重启确认**。测试方法注意：**喇叭嘟声不能当声学刺激**（外接咪头对它不升电平，只能测到 codec 内部 −86 dBFS 的电气串音），声学证据只认说话录音 |
+| HAT 音频（喇叭 J1，咪头 J2 / J9） | ✅ **放音 + 录音链路通（12-17/18 记录）**：codec 走自建 `hat-audio.dtbo`（dummy codec，`hw:0,0`，**没有 mixer**），寄存器由 `/root/audio/tlv320_init.py` + `mic_route.sh on` 配置；两线驻极体实测 **J2 = 左、J9 = 右**，待机底噪左右 −35.6 dBFS（头部风扇，1–3 kHz 宽带），说话高出底噪 7–17 dB；录音 PGA 12 dB（20 dB 时正常说话只剩 0.4 dB 削顶余量）。录音台是开机自启服务 `rec-button.service`（:8088），并已进**中控台「🎙️ 录音台」页签**（12-18）。⚠️ 未做：舵机动态底噪（需 ≥ 7.8 V + 用户在场）、板载 MEMS（MK1）没有输出（原因未查，不会混进 J2/J9 录音）、codec 低增益非线性机理。**`rec-button.service` 12-18 晚第一次真实开机没起来**（unit 的 `After=tlv320-gain.service` 与它的 `After=multi-user.target` 成环，systemd 直接删了启动任务），23:39 去掉 `After=` 重装并当场恢复，**12-19 12:44 真实重启后确认自己起来（开机后 16.8 s 启动、本次开机日志 `ordering cycle` 0 行，12-19 记录 §一）**。测试方法注意：**喇叭嘟声不能当声学刺激**（外接咪头对它不升电平，只能测到 codec 内部 −86 dBFS 的电气串音），声学证据只认说话录音 |
+| 手机直连（鸭子热点 + 中控台手机布局） | ✅ **鸭子热点 `DuckHotspot` 通了（12-19 记录 §三）**：鸭子保持家里 WiFi 的同时多开 `duckap0`（`10.42.0.1`），手机连上后用浏览器开 `http://10.42.0.1:8080`（驾驶控制台）/ `:8090`（中控台）/ `:8088`（录音台）/ `:8085`（标定台）。**用户手机 13:29 自己连上实测**（服务端证据：DHCP 租约 `10.42.0.121`、WebRTC 选中的候选对 `10.42.0.1 ↔ 10.42.0.121`、经驾驶页的控制通道下发过 init / relax；**用户屏幕上的观感待反馈**）。做法：不装 hostapd（会连带升级 wpasupplicant），系统 wpa_supplicant 的 AP 模式 + dnsmasq 只发地址（手机上网仍走自己的流量）；保险丝（启动后 150 s）+ 每分钟看门狗 + 自愈脚本 `duck-wifi-recover` 保家里 WiFi。**中控台两处改动**：各工具地址跟随访问主机（`panel/calib-panel/patch_duck_console_host.py`）；≤ 720 px 时左侧导航变顶部横条、内嵌页高度按视口算（`patch_duck_console_mobile.py`；手机 / 桌面两档逐页签走查 `calib-panel/cdp_console_walk.mjs` + 真实点击录音都通过）。⚠️ **没验证：热点自身的开机自启（只做到 enable，启动路径已加固）、自愈脚本第 ② ③ 级、用户屏幕上的画面**。官方 App 在本机拿不到鸭子地址（configd 经 NetworkManager 取地址，本机没有 NM）—— 用浏览器。**密码只在鸭子 `/etc/duck-hotspot/ap.conf` 和本机 `E:\duck_work\hotspot\ap.conf`，不入库；绝对不要 `pkill wpa_supplicant`；`iw dev duckap0 station dump` 在这块驱动上永远是空的，有没有设备连上看 `dnsmasq.leases` / `ap.log`** |
 
-## 待办事项（2026-12-18，每次同步时更新）
+## 待办事项（2026-12-19，每次同步时更新）
 
 > 跨会话任务清单：新会话从这里接活；完成的事项移入对应日期的调试记录。
 
@@ -46,8 +47,9 @@
 - [x] ~~中控台(:8090)手柄卡恒 unknown~~ ✅ 12-14 修复：根因=在舵机 joints 里找 GameSir 字符串（数据源就错），改查 `bluetoothctl devices Connected`；截图验收 connected；`duck_console.py` 工作区镜像已补（原先只在鸭子上有）。遗留小瑕疵：`set()` 的 cls 参数被丢弃，policy/pad/bb 三卡不变色，待顺手修
 - [x] ~~中控台(:8090)训练台空白~~ ✅ 12-14 修复：iframe 指错门（指向鸭子自己:8096，而训练场是电脑侧工具）；sim_bridge 改绑 0.0.0.0 + iframe 指电脑 192.168.31.243:8096 + 电脑拉起 sim_bridge；鸭子 curl 200 + 截图验收。注意：sim_bridge 是会话进程，电脑重启需重拉；电脑 IP 若变需改 iframe
 - [x] ~~录音台页面“点了没反应 / 回放报错”~~ ✅ 12-18：页面重写（连接状态 / 实时电平 / 显式报错）、回放别名修复、四态判定（没信号 / 削顶 / 只有底噪 / 有声音 + 高出底噪 dB）；真实点击验收（`panel/rec-panel/cdp_*.mjs`）；做成 `rec-button.service`（详见 12-17/18 记录）
-- [x] ~~录音台进中控台~~ ✅ 12-18：导航项 + iframe(:8088) + 仪表盘快捷按钮（补丁 `panel/calib-panel/patch_duck_console_rec.py`；鸭子备份 `.bak-rec-20261218-005519`）；桌面视口真实点击 + 截图验收
-- [ ] **咪头验收收尾（12-17/18 记录 §10）**：① 堵住 J2 / J9 各录 3 s，看对应底噪是否明显下降（判断风扇噪声是声学进来还是电气耦合）② 电压 ≥ 7.8 V 且用户在场时，舵机动起来录 10 s 看底噪 / 尖啸 ③ 板载 MEMS（MK1）为什么没有输出（寄存器 17/18 位、寄存器 23 两条路径接通后都是 −87 dBFS = ADC 本底；它不会混进 J2/J9 录音） ④ `rec-button.service` 下一次真实重启后确认自己起来（12-18 晚第一次真实开机因排序环没起来，23:39 已修；核对：本次开机日志 `ordering cycle` 0 行、`systemctl is-active rec-button` = active） ⑤ codec 低增益档的非线性（0 dB 时右声道交流只剩 12、左 252；12 / 20 dB 左右相等，可复现）——未解释，不影响 12 dB 下使用
+- [x] ~~录音台进中控台~~ ✅ 12-18：导航项 + iframe(:8088) + 仪表盘快捷按钮（补丁 `panel/calib-panel/patch_duck_console_rec.py`；鸭子备份 `.bak-rec-20261218-005519`）；桌面视口真实点击 + 截图验收。**12-19 两处追加**：各工具地址跟随访问主机（`patch_duck_console_host.py`，鸭子备份 `.bak-host-20261219-125202`，假主机名真实点击验收）；≤ 720 px 手机布局（`patch_duck_console_mobile.py`，鸭子备份 `.bak-mobile-20261219-132827` / `.bak-mobile2-20261219-133353`）—— 详见 12-19 记录 §二 / §二·补
+- [ ] **咪头验收收尾（12-17/18 记录 §10）**：① 堵住 J2 / J9 各录 3 s，看对应底噪是否明显下降（判断风扇噪声是声学进来还是电气耦合）② 电压 ≥ 7.8 V 且用户在场时，舵机动起来录 10 s 看底噪 / 尖啸 ③ 板载 MEMS（MK1）为什么没有输出（寄存器 17/18 位、寄存器 23 两条路径接通后都是 −87 dBFS = ADC 本底；它不会混进 J2/J9 录音） ④ ~~`rec-button.service` 重启自启确认~~ ✅ 12-19 12:44 真实重启通过（12-19 记录 §一） ⑤ codec 低增益档的非线性（0 dB 时右声道交流只剩 12、左 252；12 / 20 dB 左右相等，可复现）——未解释，不影响 12 dB 下使用
+- [ ] **鸭子热点收尾（12-19 记录 §三 / §五）**：① 等用户反馈手机上的观感（驾驶页画质 / 摇杆手感 / 卡顿），以及手机 13:35:36 离开热点一次是手动切走的还是系统切的 ② **热点的开机自启没经历真实重启**（已 enable + 加固；重启后核对 `systemctl is-active duck-hotspot duck-hotspot-watch.timer`、journal `热点已启动`、150 s 后 `保险丝: 家里 WiFi 正常, 保留热点`；电压 ≥ 7.8 V 时再做）③ 自愈脚本第 ② ③ 级没实测，真断过一次后看 `/var/log/duck-hotspot/recover.log` 停在哪一级 ④ 其它设备不支持 5 GHz 时做 2.4 GHz 变体（改 `ap.conf` 的 `frequency`，没试过）⑤ 标定台内嵌页在手机宽度下好不好用没查；舵机调试页里的原版工具在手机上要横向滚动
 - [ ] **状态池扩充**：趴卡头 81 + 仰面死锁 307（`stuck_states_faceup.json`）+ 旧策略`卡头姿态.json`（待提取）合并入池
 - [ ] **missed 门禁口径**：累计÷时长对短运行有假阳性（12-04 案例），考虑改增量口径
 - [ ] 硬件：TPU 鞋打印（临时：刀划鞋底）；新脖颈件 vs 旧件质量差测量（模型假设 828g）
@@ -59,7 +61,7 @@
 docs/        调试记录（最重要的文件——完整故障树与修复过程）
 firmware/    imu-to-ttl 固件（STM32G031 裸机，make g031-dxl）
 hardware/    KiCad 复刻工程 + 元件手册
-panel/       中控面板 duck_panel（旧栈）+ calib-panel 标定台（:8085，robotd 桥接）
+panel/       中控面板 duck_panel（旧栈）+ calib-panel 标定台（:8085，robotd 桥接）+ rec-panel 录音台 / duck-hotspot 热点脚本（不含密码）
 sync.sh      每日同步脚本（工作目录 → 本仓库 → GitHub）
 ```
 
@@ -75,6 +77,8 @@ sync.sh      每日同步脚本（工作目录 → 本仓库 → GitHub）
   （固件改软件 Mahony）；PB8/BOOT0 悬空随机进 bootloader（10k 拉带解决）
 - **HAT 音频**：喇叭 J1（功放 BTL，两脚差不接 GND）、咪头 J2 / J9（pin1 = GND，pin2 = 信号 + 10k 上拉 +5V）。
   鸭子上 codec 是 `hw:0,0`、**没有 mixer**，录音前跑 `mic_route.sh on`；细节见 duck-hardware `hat-audio.md` §10
+- **无线 / 热点**：AIC8800（`aic8800_fdrv`），网络由 systemd-networkd + wpa_supplicant 管（**没有 NetworkManager / nmcli / avahi**；两个 wpa_supplicant 进程是正常的）。
+  鸭子热点 `DuckHotspot` = `duckap0` + `10.42.0.1`（`duck-hotspot.service`；脚本在 `panel/duck-hotspot/`，密码不入库）；**绝对不要 `pkill wpa_supplicant`**；细节见 12-19 记录 §三
 
 ## 关键教训（详见调试记录）
 
@@ -116,4 +120,8 @@ sync.sh      每日同步脚本（工作目录 → 本仓库 → GitHub）
     unit 里写了 `After=tlv320-gain.service`，而后者是 `After=multi-user.target`，与 multi-user.target 拉起录音台形成排序环，
     systemd 不报错、直接删掉启动任务（日志只有 `Found ordering cycle … Job deleted` 两行）。被 multi-user.target 拉起的服务，
     不要 `After=` 一个排在 multi-user.target 之后的单元；装完开机自启要么当场重启验证，要么明确告诉用户“这一条没验证”
+20. **在只能远程访问的机器上装包前先模拟**（12-19）：`apt-get install -s hostapd` 显示它会连带把 wpasupplicant 升到安全修订版 —— 那是家里 WiFi 的连接程序，也是唯一的进入通道。能不装就不装（改用 wpa_supplicant 自带的 AP 模式），要装也只装必需的那一个。
+21. **脱敏后的文件要拿原密钥去 grep 来证明，不看 sed 有没有报错**（12-19）：`sed 's/^psk=/'` 漏了行首空格，带真实密码的模板落了盘，是紧接着的全量 grep 才拦下的。另：这套工具的 Git Bash 里 `$'\r'` 是空模式（`grep -c` 的结果等于总行数），查行尾用 `grep -c $(printf "\r")`。
+22. **无人值守才会跑的脚本，要把能安全跑的那一级真的跑一遍**（12-19）：WiFi 自愈脚本写完时一行没执行过，第 ① 级手跑一次才确认“停热点、删接口”不伤家里 WiFi，同时发现它注释里写的日志单元根本不存在。不能安全跑的级别（重载驱动）如实标“没测”。
+23. **让用户去开某个页面前，先按那个设备的尺寸看一眼**（12-19）：让用户在手机上开中控台，而它 12-18 就记着“手机宽度不适配”；390×760 下内嵌页只有 150 px 宽。新写的验收脚本先在“没修”的页面上跑出基线，再拿去判“修好了没有”。
 

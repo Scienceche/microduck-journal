@@ -1,0 +1,17 @@
+# 鸭子热点 (2026-12-19)。由 duck-hotspot start 另起一个 wpa_supplicant 进程加载本文件, 在 duckap0 上以 AP 模式 (mode=2) 运行;
+# 不与系统自带的 wpa_supplicant 进程共用。手改后: systemctl restart duck-hotspot
+# 格式注意 (12-19 连踩两次):
+#   1) 热点名 / 信道 / 密码必须写在 network={ } 里面, 不能放在最外层;
+#   2) interface= / driver= 不能写在这里 —— 它们是命令行参数 (-i / -D), 写进文件会报 unknown global field;
+#   3) ssid 要加引号 (不加引号这台机器上报 failed to parse ssid)。
+network={
+  ssid="DuckHotspot"
+  mode=2
+  # 5765 MHz = 信道 153, 与家里 WiFi (STA) 同信道, 共存最稳; 手机需要支持 5G WiFi
+  frequency=5765
+  key_mgmt=WPA-PSK
+  proto=RSN
+  pairwise=CCMP
+  group=CCMP
+  psk="CHANGE_ME_至少8位"
+}

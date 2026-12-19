@@ -1,0 +1,17 @@
+[Unit]
+Description=Duck WiFi hotspot (duckap0: wpa_supplicant AP mode + dnsmasq DHCP); phones reach the duck at 10.42.0.1
+# 不要 After= 排在 multi-user.target 之后的单元 (tlv320-gain 那种): 会成排序环, systemd 会直接删掉本单元的启动任务 (12-18 rec-button 已踩)。
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/duck-hotspot start
+ExecStop=/usr/local/sbin/duck-hotspot stop
+# 启动失败 (例如开机时 WiFi 驱动还没就绪) 15 s 后重试; 正常停止 (看门狗 / 保险丝的 disable --now、手工 stop) 不会重启。
+# systemd 257 允许 oneshot 带 Restart=on-failure (12-19 用 systemd-analyze verify 核对过, 无报错)。
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

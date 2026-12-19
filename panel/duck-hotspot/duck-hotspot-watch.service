@@ -1,0 +1,6 @@
+[Unit]
+Description=Duck hotspot watchdog - one check per run (see /usr/local/sbin/duck-hotspot watch)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/duck-hotspot watch

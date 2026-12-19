@@ -1,0 +1,41 @@
+#!/bin/bash
+# 鸭子 WiFi 自愈 (2026-12-19 写): 热点试验的“死人开关”调用的脚本。
+# 为什么要有它: 给 AIC8800 加热点接口有可能把家里 WiFi 链路弄断, SSH 就进不来了 —— 恢复动作必须由鸭子本机的定时器在无人介入下执行。
+# 逐级升级: ① 删掉试验用的热点接口 → ② 让 networkd 重新配置 wlan0 → ③ 重载 WiFi 驱动模块 (只动 aic8800_fdrv, 不碰蓝牙)。
+# “通了”的判据: 家里网关 192.168.31.1 能 ping 通 (不拿电脑当判据, 电脑可能关机)。
+# 用法: duck-wifi-recover   (平时不用手跑 —— 保险丝 / 看门狗会调它; 手跑一次 = 停用热点 + 按下面三级尝试恢复)
+# 日志: /var/log/duck-hotspot/recover.log (每一级都写); 同时进调用方单元的 journal —— 本脚本没有自己的 systemd 单元,
+#       调用方是 duck-hotspot-fuse-<时间戳>.service (保险丝) 或 duck-hotspot-watch.service (看门狗), 别去 grep 不存在的 duck-wifi-recover 单元。
+#       12-19 实测过的只有第 ① 级 (网关可达就直接结束); 第 ② ③ 级要等真的断过才知道好不好用。
+set -u
+GW=192.168.31.1
+AP_IF=duckap0
+LOGF=/var/log/duck-hotspot/recover.log
+log(){ mkdir -p "$(dirname "$LOGF")" 2>/dev/null; echo "$(date '+%F %T') $*" | tee -a "$LOGF"; }
+ok(){ ping -c1 -W2 $GW >/dev/null 2>&1; }
+
+log "① 停热点 + 删除 $AP_IF"
+# 热点服务先停 (会杀掉热点进程并删接口), 并禁用, 免得下次开机再断一次; 停不掉就直接删接口兜底。
+systemctl disable --now duck-hotspot.service 2>&1 | tail -n 1
+# 注意: 这里绝对不要 pkill wpa_supplicant —— 系统那个进程管着家里 WiFi, 杀了就真的断联了。热点进程由上面停服务时一并停掉。
+if timeout 5 ip link show $AP_IF >/dev/null 2>&1; then
+  # 2026-12-19 首版写成 "iw dev wlan0 interface del duckap0" (在 wlan0 上删) —— iw 只打印用法、接口还在。正确写法是在被删的接口上执行。
+  timeout 15 iw dev $AP_IF interface del 2>&1
+fi
+if timeout 5 ip link show $AP_IF >/dev/null 2>&1; then log "$AP_IF 还在"; else log "$AP_IF 已删除"; fi
+if ok; then log "网关可达, 结束"; exit 0; fi
+
+log "② networkd 重新配置 wlan0"
+timeout 30 networkctl reconfigure wlan0 2>&1
+for i in 1 2 3 4 5 6; do sleep 5; ok && { log "网关可达, 结束"; exit 0; }; done
+
+log "③ 重载 WiFi 驱动 aic8800_fdrv"
+timeout 30 rmmod aic8800_fdrv 2>&1
+sleep 2
+modprobe aic8800_fdrv 2>&1
+sleep 8
+systemctl restart wpa_supplicant 2>&1
+timeout 30 networkctl reconfigure wlan0 2>&1
+for i in 1 2 3 4 5 6; do sleep 5; ok && { log "重载驱动后网关可达"; exit 0; }; done
+log "仍不通 —— 需要人工断电重启"
+exit 1

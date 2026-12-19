@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the home WiFi link while the duck hotspot is up (see /usr/local/sbin/duck-hotspot watch)
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=60s
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

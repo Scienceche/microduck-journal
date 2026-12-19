@@ -42,6 +42,19 @@ button{background:#21262d;border:1px solid var(--line);color:var(--txt);border-r
 button:hover{border-color:var(--acc)}
 button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 .log{font:12px/1.6 monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;max-height:300px;overflow-y:auto;white-space:pre-wrap}
+/* 手机宽度 (<=720px, 2026-12-19): 左侧固定导航 (200px) 改成顶部横条 —— 第一行 标题 + 地址, 下面是可换行的页签胶囊; 内容占满宽度。
+   内嵌页的高度由脚本 fitFrame() 按视口剩余高度算。桌面宽度 (>720px) 的布局不变。 */
+@media (max-width:720px){
+body{display:block}
+nav{position:sticky;top:0;bottom:auto;min-width:0;width:auto;border-right:none;border-bottom:1px solid var(--line);
+padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+nav h1{order:-2;flex:1 1 auto;font-size:15px;padding:0;border-bottom:none;white-space:nowrap}
+nav>div{order:-1;flex:0 0 auto;margin-top:0 !important;padding:0 !important;border-top:none !important;text-align:right;line-height:1.3}
+nav a{flex:0 0 auto;padding:6px 11px;border-left:none;border-radius:999px;white-space:nowrap;font-size:13px}
+nav a.active{border-left:none;background:rgba(88,166,255,.22)}
+main{margin-left:0;padding:12px}
+#imu-detail,.log{overflow-wrap:anywhere}
+}
 .hidden{display:none}
 .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
 .badge.on{background:rgba(63,185,80,.15);color:var(--ok);border:1px solid var(--ok)}
@@ -59,7 +72,7 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 <a href="#" onclick="show('servo')" id="nav-servo">⚙️ 舵机调试</a>
 <a href="#" onclick="show('imu')" id="nav-imu">🧭 IMU</a>
 <div style="padding:12px 16px;margin-top:auto;border-top:1px solid var(--line);font-size:11px;color:var(--dim)">
-  DUCK_IP: 192.168.31.96<br>
+  <span id="duckip">鸭子地址加载中…</span><br>
   <span id="uptime"></span>
 </div>
 </nav>
@@ -79,8 +92,8 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 <div style="display:flex;gap:10px;flex-wrap:wrap">
 <button class="primary" onclick="api('robot.init')">▶️ 初始化/站立</button>
 <button onclick="api('robot.relax')">⏹ 松开/停止</button>
-<button onclick="location.href='http://DUCK:8091'">🎮 手柄监视</button>
-<button onclick="location.href='http://DUCK:8085'">🔧 标定台</button>
+<button onclick="location.href='http://'+location.hostname+':8091'">🎮 手柄监视</button>
+<button onclick="location.href='http://'+location.hostname+':8085'">🔧 标定台</button>
 <button onclick="show('rec')">🎙️ 录音台</button>
 <button onclick="poseGrab()">🎥 抓问题姿态</button>
 </div></div>
@@ -89,22 +102,22 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
 
 <!-- 手柄（iframe 嵌入 :8091） -->
 <div id="page-pad" class="hidden">
-<iframe src="http://DUCK:8091"></iframe>
+<iframe data-port="8091"></iframe>
 </div>
 
 <!-- 标定（iframe 嵌入 :8085） -->
 <div id="page-calib" class="hidden">
-<iframe src="http://DUCK:8085"></iframe>
+<iframe data-port="8085"></iframe>
 </div>
 
 <!-- 录音台（iframe 嵌入 :8088, rec-button.service；2026-12-18） -->
 <div id="page-rec" class="hidden">
-<iframe src="http://DUCK:8088"></iframe>
+<iframe data-port="8088"></iframe>
 </div>
 
 <!-- 配对（iframe 嵌入 :8086） -->
 <div id="page-pair" class="hidden">
-<iframe src="http://DUCK:8086"></iframe>
+<iframe data-port="8086"></iframe>
 </div>
 
 <!-- 黑匣子 -->
@@ -135,7 +148,7 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
     扫描 ID、校零都在这个模式下做；用完记得退出恢复。
   </div>
 </div>
-<iframe src="http://DUCK:8082"></iframe>
+<iframe data-port="8082"></iframe>
 </div>
 
 <!-- IMU 监视 -->
@@ -162,7 +175,7 @@ button.primary{background:#1a3a5c;border-color:var(--acc);color:var(--acc)}
   </div>
   <div style="font-size:12px;color:var(--dim)">启动后在下方仪表页里点连接（ttyS2 · 1000000 · FEE/md1）即可看 3D 姿态与瀑布图。与舵机调试模式互斥，自动先断开 HLS。</div>
 </div>
-<iframe src="http://DUCK:8081"></iframe>
+<iframe data-port="8081"></iframe>
 </div>
 
 </main>
@@ -175,6 +188,33 @@ function show(id){
   if(id==='blackbox') loadBB();
   if(id==='servo') sdTick();
   if(id==='imu') imuTick();
+  fitFrame(true);
+}
+// 手机宽度 (<=720px): 导航是顶部横条, 高度随页签换行而变, CSS 里 calc(100vh - 140px) 算不准内嵌页高度 → 按“视口剩余高度”现场算。
+// 桌面宽度不动作 (那里还是左侧固定导航 + CSS 高度), 只清掉这里写过的行内高度。
+// 第 2 版 (第 1 版用 cdp_console_walk.mjs 走查后改的):
+//  ① 页签里的状态是异步加载的, 文字变多会把内嵌页往下挤 → ResizeObserver 盯着每个页面的高度, 变了就重算;
+//  ② 位置按文档坐标算 (与滚动位置无关); 视口高度取 innerHeight 与 clientHeight 里小的那个; 切页签时回到页首;
+//  ③ 原版工具 (舵机调试的 HLS、IMU 仪表) 是按桌面高度画的, 压到 320px 会自己叠在一起 → 保底高度, 页面滚动。
+var FRAME_MIN={'servo':600,'imu':420};
+function fitFrame(fromShow){
+  var frames=document.querySelectorAll('main iframe');
+  var narrow=window.matchMedia('(max-width:720px)').matches;
+  if(!narrow){frames.forEach(function(f){f.style.height=''});return;}
+  if(fromShow) window.scrollTo(0,0);
+  var f=document.querySelector('main > div:not(.hidden) iframe');
+  if(!f) return;
+  var page=f.parentNode.id.replace('page-','');
+  var navH=document.querySelector('nav').getBoundingClientRect().height;
+  var top=Math.max(f.getBoundingClientRect().top+window.pageYOffset,navH);
+  var vh=Math.min(window.innerHeight,document.documentElement.clientHeight);
+  f.style.height=Math.max(vh-top-12,FRAME_MIN[page]||320)+'px';
+}
+window.addEventListener('resize',function(){fitFrame(false)});
+window.addEventListener('orientationchange',function(){setTimeout(function(){fitFrame(false)},300)});
+if(window.ResizeObserver){
+  var fitO=new ResizeObserver(function(){setTimeout(function(){fitFrame(false)},0)});
+  document.querySelectorAll('main > div').forEach(function(d){fitO.observe(d)});
 }
 let imuTimer=null;
 async function imuTick(){
@@ -315,6 +355,11 @@ async function poseGrab(){
     alert(r.error?('抓拍失败: '+r.error):'✅ 已抓拍「'+r.started+'」(前10秒+后3秒), 在标定台-姿态库查看');}
   catch(e){alert('失败: '+e)}
 }
+// 2026-12-19: 内嵌工具的地址跟随浏览器当前访问的主机 (鸭子自己开热点后, 手机访问的是 10.42.0.1; 在家里是 192.168.31.96)。
+// 变量名和注释里不要出现那四个字母的大写 —— 启动时 PAGE.replace 会把它替换成 IP, 把代码改坏。
+var ROBOT_HOST=location.hostname;
+document.querySelectorAll('main iframe[data-port]').forEach(function(f){f.src='http://'+ROBOT_HOST+':'+f.getAttribute('data-port');});
+var dip=document.getElementById('duckip'); if(dip) dip.textContent='鸭子地址: '+ROBOT_HOST;
 tick();
 </script></body></html>"""
 

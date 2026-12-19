@@ -1,0 +1,117 @@
+#!/bin/bash
+# 鸭子热点 (2026-12-19 写): 鸭子在连着家里 WiFi 的同时再开一个热点接口 duckap0, 手机连上来就能用浏览器访问鸭子 (http://10.42.0.1)。
+#
+# 组成:
+#   iw dev wlan0 interface add duckap0 type __ap —— 与 STA 并存 (AIC8800 规格: managed≤1 + AP≤1; 12-19 实测加上后 STA 不受影响)。
+#   独立的 wpa_supplicant 进程以 AP 模式 (mode=2) 跑 duckap0 —— 用系统自带的 wpa_supplicant (2.10, 编了 AP 功能), 不装 hostapd:
+#       装 hostapd 会连带把 wpasupplicant 升到安全修订版, 那是家里 WiFi 的连接程序, 不在只能远程访问的机器上冒险。
+#   dnsmasq 只在 duckap0 上发地址, 不下发网关 / DNS —— 手机的上网流量仍走它自己的移动数据。
+#
+# 保险丝 (热点把家里 WiFi 搞断时 SSH 就进不来, 恢复必须由鸭子自己完成):
+#   start 时先等 STA 连上 (最多 60 s) 并记下“之前连没连”; 150 s 后 check: “之前连着、现在断了” → 停用热点, 调 duck-wifi-recover。
+#   之后每 60 s watch (duck-hotspot-watch.timer): STA 断开 ≥ 120 s 且还能扫到家里 SSID (说明是热点挤掉了连接, 不是出门了) → 同样处理。
+#   出门 (扫不到家里 SSID) 时 watch 不动作, 热点保持。
+#
+# 用法: duck-hotspot start|stop|status|check|watch      服务: systemctl start|stop duck-hotspot
+# 配置: /etc/duck-hotspot/ap.conf (含密码, 0600), /etc/duck-hotspot/dnsmasq.conf      日志: /var/log/duck-hotspot/
+set -u
+AP_IF=duckap0
+AP_IP=10.42.0.1/24
+STA=wlan0
+GW=192.168.31.1
+DIR=/etc/duck-hotspot
+RUN=/run/duck-hotspot
+LOG=/var/log/duck-hotspot
+log(){ echo "$(date '+%F %T') $*"; }
+sta_up(){ iw dev $STA link 2>/dev/null | grep -q "^Connected to"; }
+gw_up(){ ping -c1 -W2 $GW >/dev/null 2>&1; }
+have_if(){ ip link show $AP_IF >/dev/null 2>&1; }
+ap_running(){ [ -f $RUN/ap.pid ] && kill -0 "$(cat $RUN/ap.pid)" 2>/dev/null; }
+dhcp_running(){ [ -f $RUN/dnsmasq.pid ] && kill -0 "$(cat $RUN/dnsmasq.pid)" 2>/dev/null; }
+
+start(){
+  mkdir -p $RUN $LOG
+  chown dnsmasq:nogroup $RUN $LOG 2>/dev/null          # dnsmasq 会降权到 dnsmasq 用户, 租约 / 日志 / pid 要写得到
+  # 开机时 WiFi 驱动可能还没加载完 (wlan0 还不存在): 先等它出现 (最多 60 s)。12-19 实测本次开机 wlan0 在 13.4 s 出现、
+  # network.target 17.8 s 才到, 余量只有 4 s 多; 驱动慢一点时下面加接口会直接失败 (服务 unit 另有 Restart=on-failure 兜底)。
+  for i in $(seq 1 30); do iw dev $STA info >/dev/null 2>&1 && break; sleep 2; done
+  # 开机时先让 STA 连上 (最多 60 s): 一是为了记准“之前连没连”, 二是不在 WiFi 初始化最脆弱的那几秒里加接口 (11 月有开机卡死的前科)
+  for i in $(seq 1 30); do sta_up && break; sleep 2; done
+  if sta_up; then echo associated > $RUN/sta_before; else echo no > $RUN/sta_before; fi
+  iw dev $STA link 2>/dev/null | grep -a "SSID" | sed 's/.*SSID: //' | tr -d '\t' > $RUN/home_ssid      # 只存名字, 不存密钥
+  rm -f $RUN/sta_lost_since
+  if ! have_if; then
+    iw dev $STA interface add $AP_IF type __ap || { log "加 $AP_IF 失败"; return 1; }
+  fi
+  ip link set $AP_IF up || return 1
+  ip -4 addr add $AP_IP dev $AP_IF 2>/dev/null         # 已有则报错, 忽略
+  if ! ap_running; then
+    mkdir -p $RUN/ctrl
+    : > $LOG/ap.log
+    wpa_supplicant -B -D nl80211 -i $AP_IF -c $DIR/ap.conf -C $RUN/ctrl -P $RUN/ap.pid -f $LOG/ap.log \
+      || { log "wpa_supplicant(AP) 启动失败, 见 $LOG/ap.log"; return 1; }
+  fi
+  for i in $(seq 1 20); do grep -q "AP-ENABLED" $LOG/ap.log 2>/dev/null && break; sleep 0.5; done
+  if ! grep -q "AP-ENABLED" $LOG/ap.log 2>/dev/null; then log "热点没起来 (日志里没有 AP-ENABLED), 见 $LOG/ap.log"; return 1; fi
+  if ! dhcp_running; then
+    dnsmasq --conf-file=$DIR/dnsmasq.conf || { log "dnsmasq 启动失败, 见 $LOG/dnsmasq.log"; return 1; }
+  fi
+  # 保险丝: 150 s 后复查 (单元名带时间戳, 免得上一次的同名残留让这次排不上)
+  systemd-run --unit=duck-hotspot-fuse-$(date +%s) --on-active=150s --description="duck hotspot fuse" $0 check 2>&1 | tail -n 1
+  log "热点已启动: $(iw dev $AP_IF info 2>/dev/null | grep -a -E 'ssid|channel' | tr -s ' \t' ' ' | tr '\n' ' ')"
+}
+
+stop(){
+  for p in ap dnsmasq; do
+    if [ -f $RUN/$p.pid ]; then kill "$(cat $RUN/$p.pid)" 2>/dev/null; rm -f $RUN/$p.pid; fi
+  done
+  sleep 1
+  if have_if; then timeout 15 iw dev $AP_IF interface del; fi       # 注意是在被删的接口上执行 (12-19 首版写错过)
+  log "热点已停"
+}
+
+status(){
+  echo "AP 进程: $(ap_running && echo 运行中 || echo 没在跑)   DHCP: $(dhcp_running && echo 运行中 || echo 没在跑)   STA: $(sta_up && echo 已连 || echo 未连)"
+  iw dev $AP_IF info 2>/dev/null | grep -a -E "ssid|channel|addr" | tr -s ' \t' ' '
+  ip -4 -o addr show $AP_IF 2>/dev/null | awk '{print "地址:", $4}'
+  echo "已连设备:"; awk '{print "  ", $3, $4}' $RUN/dnsmasq.leases 2>/dev/null || echo "   (无)"
+  tail -n 3 $LOG/ap.log 2>/dev/null
+}
+
+check(){
+  before=$(cat $RUN/sta_before 2>/dev/null)
+  if [ "$before" = associated ]; then
+    if sta_up && gw_up; then log "保险丝: 家里 WiFi 正常, 保留热点"; return 0; fi
+    log "保险丝: 热点启动前家里 WiFi 是连着的, 现在断了 —— 停用热点并自愈"
+    systemctl disable --now duck-hotspot.service 2>&1
+    /usr/local/sbin/duck-wifi-recover
+    return 1
+  fi
+  log "保险丝: 启动前家里 WiFi 就没连上 (出门 / 还没连上), 不动作"
+}
+
+watch(){
+  ap_running || exit 0                                   # 热点没在跑
+  if sta_up; then rm -f $RUN/sta_lost_since; exit 0; fi
+  now=$(date +%s)
+  if [ ! -f $RUN/sta_lost_since ]; then echo $now > $RUN/sta_lost_since; log "watch: STA 断开, 开始计时"; exit 0; fi
+  lost=$(( now - $(cat $RUN/sta_lost_since) ))
+  [ $lost -lt 120 ] && exit 0
+  ssid=$(cat $RUN/home_ssid 2>/dev/null)
+  if [ -n "$ssid" ] && timeout 20 iw dev $STA scan 2>/dev/null | grep -a -q -F "SSID: $ssid"; then
+    log "watch: STA 已断开 ${lost}s, 但还能扫到家里 WiFi —— 判定是热点挤掉了连接, 停用热点并自愈"
+    systemctl disable --now duck-hotspot.service 2>&1
+    /usr/local/sbin/duck-wifi-recover
+  else
+    log "watch: STA 已断开 ${lost}s, 扫不到家里 WiFi (出门了), 热点保持"
+  fi
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  status) status ;;
+  check) check ;;
+  watch) watch ;;
+  *) echo "用法: $0 start|stop|status|check|watch"; exit 1 ;;
+esac
