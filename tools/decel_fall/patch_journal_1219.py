@@ -55,7 +55,8 @@ STATUS_ROW = (
     "保险丝（启动后 150 s）+ 每分钟看门狗 + 自愈脚本 `duck-wifi-recover` 保家里 WiFi。"
     "**中控台两处改动**：各工具地址跟随访问主机（`panel/calib-panel/patch_duck_console_host.py`）；≤ 720 px 时左侧导航变顶部横条、内嵌页高度按视口算"
     "（`patch_duck_console_mobile.py`；手机 / 桌面两档逐页签走查 `calib-panel/cdp_console_walk.mjs` + 真实点击录音都通过）。"
-    "⚠️ **没验证：热点自身的开机自启（只做到 enable，启动路径已加固）、自愈脚本第 ② ③ 级、用户屏幕上的画面**。"
+    "**热点自身的开机自启：13:46 用户手动断电重启（计划外），开机 48 s 时热点 / 看门狗 / 中控台 / 录音台都已自己起来**（12-19 记录 §3.6b；"
+    "那一次的保险丝结果没取到，下次开机补看）。⚠️ **没验证：自愈脚本第 ② ③ 级、用户屏幕上的画面**。"
     "官方 App 在本机拿不到鸭子地址（configd 经 NetworkManager 取地址，本机没有 NM）—— 用浏览器。"
     # 这一条里有 Windows 路径, 必须用原始字符串: 普通字符串里 \a 是响铃符 (13:48 第一版就这么写进了 README, 一个字节)
     r"**密码只在鸭子 `/etc/duck-hotspot/ap.conf` 和本机 `E:\duck_work\hotspot\ap.conf`，不入库；绝对不要 `pkill wpa_supplicant`；"
@@ -64,9 +65,12 @@ STATUS_ROW = (
 
 TODO_HOTSPOT = (
     "- [ ] **鸭子热点收尾（12-19 记录 §三 / §五）**：① 等用户反馈手机上的观感（驾驶页画质 / 摇杆手感 / 卡顿），以及手机 13:35:36 离开热点一次是手动切走的还是系统切的 "
-    "② **热点的开机自启没经历真实重启**（已 enable + 加固；重启后核对 `systemctl is-active duck-hotspot duck-hotspot-watch.timer`、journal `热点已启动`、"
-    "150 s 后 `保险丝: 家里 WiFi 正常, 保留热点`；电压 ≥ 7.8 V 时再做）③ 自愈脚本第 ② ③ 级没实测，真断过一次后看 `/var/log/duck-hotspot/recover.log` 停在哪一级 "
-    "④ 其它设备不支持 5 GHz 时做 2.4 GHz 变体（改 `ap.conf` 的 `frequency`，没试过）⑤ 标定台内嵌页在手机宽度下好不好用没查；舵机调试页里的原版工具在手机上要横向滚动"
+    "② 下次开机补看三样（13:46 那次重启没取到，12-19 记录 §3.6b）：本次开机日志 `ordering cycle` 行数、`journalctl -b -o short-monotonic | grep 保险丝`、"
+    "看门狗首次运行；顺带核对称 list-boots 里“上一次开机的结束时间”为什么比实际早 48 分钟 "
+    "③ **充电后对比两个电压口径**（robotd 日志里的 `battery_v` 7.83–7.85 V 对中控台 `/api/status` 的 `V` 7.33–7.53 V，差 0.3–0.4 V，没查是哪个口径；"
+    "“满电 = 8 V”按的是中控台口径）"
+    "④ 自愈脚本第 ② ③ 级没实测，真断过一次后看 `/var/log/duck-hotspot/recover.log` 停在哪一级 "
+    "⑤ 其它设备不支持 5 GHz 时做 2.4 GHz 变体（改 `ap.conf` 的 `frequency`，没试过）⑥ 标定台内嵌页在手机宽度下好不好用没查；舵机调试页里的原版工具在手机上要横向滚动"
 )
 
 WIFI_LINE_1 = (
