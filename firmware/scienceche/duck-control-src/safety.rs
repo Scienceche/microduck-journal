@@ -471,6 +471,10 @@ impl<T: RobotIo> Safety<T> {
         self.io.measures_load()
     }
 
+    pub fn measures_raw_current(&self) -> bool {
+        self.io.measures_raw_current()
+    }
+
     /// Borrow the wrapped IO. Test-only, and deliberately not public: handing this out in
     /// production would defeat the point of safety owning the writer.
     #[cfg(test)]

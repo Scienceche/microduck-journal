@@ -4291,7 +4291,7 @@ impl StuckRecovery {
                 },
                 joints: sensors.positions.to_vec(),
                 targets: targets.to_vec(),
-                // Empty is *not reported* on this wire, and both of these have two ways of
+                // Empty is *not reported* on this wire, and all three of these have two ways of
                 // being that: `[control] publish_velocity_and_load = false` on a robot whose
                 // operator does not want the bytes, and a backend with nothing to report —
                 // `--fake` has no servos, and a simulator may send no load. Neither may become
@@ -4303,6 +4303,15 @@ impl StuckRecovery {
                 },
                 currents_ma: if publish_measurements && safety.measures_load() {
                     sensors.currents_ma.to_vec()
+                } else {
+                    Vec::new()
+                },
+                // The unscaled present-current word, on the same operator switch as the
+                // two blocks above: it is telemetry bytes, and "off" must stay off.
+                // Zero bus cost — the word rides the 56/15 Sync Read the backend already
+                // issues every tick. (2026-12-21, blackbox d.cur=null investigation.)
+                currents_raw: if publish_measurements && safety.measures_raw_current() {
+                    sensors.currents_raw.to_vec()
                 } else {
                     Vec::new()
                 },
@@ -8985,8 +8994,45 @@ mod tests {
             "and no load, not zero load: {:?}",
             frame.currents_ma
         );
+        assert!(
+            frame.currents_raw.is_empty(),
+            "and no raw current word, not a silent bus: {:?}",
+            frame.currents_raw
+        );
         // The frame is otherwise the frame it always was.
         assert_eq!(frame.joints.len(), NUM_JOINTS);
+    }
+
+    /// The raw present-current word follows the same two switches as the scaled block:
+    /// on when the backend measures it and the operator wants the bytes, absent otherwise.
+    /// The Feetech backend always measures it — the word rides the 56/15 Sync Read the
+    /// loop already issues — which is what puts real joint load into the blackbox `d`
+    /// block on a robot whose mA-per-count calibration nobody has verified.
+    #[tokio::test]
+    async fn the_raw_current_word_follows_the_load_switches() {
+        let stated = || {
+            let mut io = FakeIo::at(DEFAULT_POSITION);
+            io.set_currents_raw((0..NUM_JOINTS).map(|i| i as f64 - 7.0).collect::<Vec<_>>()
+                .try_into()
+                .unwrap());
+            io
+        };
+
+        let frame = a_frame_from(stated(), Params::default()).await;
+        assert_eq!(frame.currents_raw.len(), NUM_JOINTS, "{:?}", frame.currents_raw);
+        assert_eq!(frame.currents_raw[0], -7.0);
+        assert_eq!(frame.currents_raw[14], 7.0);
+        // Stating a raw word does not manufacture a mA measurement.
+        assert!(frame.currents_ma.is_empty(), "{:?}", frame.currents_ma);
+
+        let mut params = Params::default();
+        params.control.publish_velocity_and_load = false;
+        let frame = a_frame_from(stated(), params).await;
+        assert!(
+            frame.currents_raw.is_empty(),
+            "the operator switch takes the raw word off too: {:?}",
+            frame.currents_raw
+        );
     }
 
     /// `[control] publish_velocity_and_load = false` takes both blocks off the stream, on a

@@ -277,6 +277,9 @@ impl RobotIo for RemoteIo {
             positions: frame.positions,
             velocities: frame.velocities,
             currents_ma: frame.currents_ma.unwrap_or([0.0; NUM_JOINTS]),
+            // The simulator protocol carries no raw servo word; `measures_raw_current`
+            // already answers false for this backend, so zeros here are never published.
+            currents_raw: [0.0; NUM_JOINTS],
             imu: ImuData {
                 gyro: frame.imu.gyro,
                 gravity: frame.imu.gravity,

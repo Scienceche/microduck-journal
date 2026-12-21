@@ -1491,6 +1491,13 @@ impl FeetechIo {
             } else {
                 f64::NAN
             };
+            // The same block already carries the unscaled word, so recording load shape
+            // costs nothing and guesses nothing: HD1910 current units are deliberately not
+            // inferred from another Feetech model (see the module header), and a blackbox
+            // watching a fall needs relative joint load long before anyone benches a
+            // mA-per-count calibration. Signed, exactly as `ServoSample::decode` read it.
+            // (2026-12-21, blackbox d.cur=null investigation.)
+            out.currents_raw[i] = f64::from(sample.current_raw);
             volts += fb.volts;
             temps[i] = f64::from(fb.temperature_c);
             joints.push(FeetechJointDiagnostic {
@@ -1568,8 +1575,22 @@ impl RobotIo for FeetechIo {
             "HD1910 reboot is not supported by this native backend".into(),
         ))
     }
+    /// mA goes on the wire only once the robot's own calibration file claims verified
+    /// units (`units_verified` + a positive `current_ma_per_count`). The old hard-coded
+    /// `false` kept `RobotState::currents_ma` empty forever — even on a robot whose
+    /// calibration *was* verified — which is how the blackbox `d.cur` ended up null in
+    /// every v5 frame (2026-12-21). Unverified robots still say nothing here: publishing
+    /// NaN as mA, or raw counts in a field named `_ma`, would both lie about units.
+    /// The raw word travels separately as [`Sensors::currents_raw`]
+    /// ([`Self::measures_raw_current`]).
     fn measures_load(&self) -> bool {
-        false
+        self.calibration.units_verified
+    }
+
+    fn measures_raw_current(&self) -> bool {
+        // The present-current word rides the fixed 56/15 Sync Read block this backend
+        // already issues every tick — publishing it adds zero bus transactions.
+        true
     }
     fn read(&mut self) -> Result<Sensors> {
         self.read_sample(true)
@@ -3483,6 +3504,69 @@ mod hd1910_transport_tests {
         let stopped = io.read().unwrap();
         assert_eq!(stopped.velocities, [0.; NUM_JOINTS]);
         assert_ne!(stopped.positions, first.positions);
+    }
+
+    /// The raw present-current word (addresses 69..70 of the same 56/15 block) reaches
+    /// `Sensors::currents_raw` every tick, whatever the calibration says; the mA block
+    /// and the `measures_load` verdict follow `units_verified`. This is the contract the
+    /// blackbox `d.cur` fix leans on: raw load shape always, mA only once verified.
+    /// (2026-12-21, blackbox d.cur=null investigation.)
+    #[test]
+    fn raw_current_word_rides_the_same_tick_and_the_ma_gate_follows_the_calibration() {
+        let (bus, device) = emulator(false);
+        let mut c = calibration();
+        // Signed-magnitude words, not i16 two's complement — bit 15 is the sign the
+        // decode applies, matching how position and speed are read on this servo.
+        let magnitudes: [i32; NUM_JOINTS] = std::array::from_fn(|i| 100 + 7 * i as i32);
+        for (i, j) in c.joints.iter_mut().enumerate() {
+            let word: u16 = if i % 2 == 0 {
+                magnitudes[i] as u16
+            } else {
+                magnitudes[i] as u16 | 0x8000
+            };
+            device.regs.lock().unwrap()[j.id as usize][69..71]
+                .copy_from_slice(&word.to_le_bytes());
+        }
+        let expected: [f64; NUM_JOINTS] = std::array::from_fn(|i| {
+            if i % 2 == 0 {
+                f64::from(magnitudes[i])
+            } else {
+                -f64::from(magnitudes[i])
+            }
+        });
+
+        c.units_verified = false;
+        let mut io = FeetechIo::from_bus(bus, c).unwrap();
+        let first = io.read().unwrap();
+        assert_eq!(first.currents_raw, expected);
+        assert!(first.currents_ma.iter().all(|v| v.is_nan()));
+        assert!(!io.measures_load(), "unverified units are not a mA measurement");
+        assert!(io.measures_raw_current());
+        drop(io);
+
+        // A robot whose calibration file claims verified units reports mA, and the raw
+        // word keeps flowing beside it.
+        let (bus, device) = emulator(false);
+        let mut c = calibration();
+        c.units_verified = true;
+        c.current_ma_per_count = 2.5;
+        for (i, j) in c.joints.iter_mut().enumerate() {
+            let word: u16 = if i % 2 == 0 {
+                magnitudes[i] as u16
+            } else {
+                magnitudes[i] as u16 | 0x8000
+            };
+            device.regs.lock().unwrap()[j.id as usize][69..71]
+                .copy_from_slice(&word.to_le_bytes());
+        }
+        let mut io = FeetechIo::from_bus(bus, c).unwrap();
+        let second = io.read().unwrap();
+        assert!(io.measures_load());
+        for (i, want) in expected.iter().enumerate() {
+            let approx = f64::from(want.abs()) * 2.5;
+            assert!((second.currents_ma[i] - approx).abs() < 1e-9, "joint {i}");
+        }
+        assert_eq!(second.currents_raw, expected);
     }
 
     #[test]

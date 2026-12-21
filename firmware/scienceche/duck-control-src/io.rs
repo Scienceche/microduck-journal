@@ -23,6 +23,14 @@ pub struct Sensors {
     /// Present current magnitude, mA. NaN means no verified physical scale is
     /// available; consumers must expose unknown, never treat this as zero load.
     pub currents_ma: [f64; NUM_JOINTS],
+    /// The present-current word as the servo encoded it, signed, in native servo
+    /// counts (HD1910 addresses 69..70 inside the fixed 56/15 telemetry block —
+    /// read every tick whether anyone uses it or not). A blackbox wants load
+    /// *shape* even on a robot whose `current_ma_per_count` has not been verified,
+    /// and the repo deliberately refuses to guess HD1910 current units
+    /// (feetech.rs header), so the raw word is carried beside the scaled one
+    /// instead of being published as mA. (2026-12-21, blackbox d.cur investigation)
+    pub currents_raw: [f64; NUM_JOINTS],
     pub imu: ImuData,
 }
 
@@ -32,6 +40,7 @@ impl Default for Sensors {
             positions: [0.0; NUM_JOINTS],
             velocities: [0.0; NUM_JOINTS],
             currents_ma: [0.0; NUM_JOINTS],
+            currents_raw: [0.0; NUM_JOINTS],
             imu: ImuData::default(),
         }
     }
@@ -134,6 +143,19 @@ pub trait RobotIo {
     /// velocity from the physics and may have no load to report at all.
     fn measures_load(&self) -> bool {
         true
+    }
+
+    /// Whether [`Sensors::currents_raw`] is a real per-tick servo word on this backend.
+    ///
+    /// Defaulted false, mirroring [`Self::measures_load`]: a backend that does not read
+    /// the present-current register leaves the array at zeros, and zeros published as
+    /// telemetry read as "every joint unloaded" — the one reading this wire must never
+    /// manufacture. The Feetech backend answers true unconditionally because the raw
+    /// word rides the fixed 56/15 Sync Read block it already issues every tick; scaled
+    /// mA additionally gates on [`Self::measures_load`], i.e. on a verified unit
+    /// calibration. (2026-12-21, blackbox d.cur investigation)
+    fn measures_raw_current(&self) -> bool {
+        false
     }
 
     /// Per-joint feedback-loss holds; other joints keep their current targets.
@@ -245,6 +267,9 @@ pub struct FakeIo {
     /// under no load, and a dashboard must be able to tell those apart.
     velocity_stated: bool,
     load_stated: bool,
+    /// Whether a test has stated a raw present-current word (see
+    /// [`Self::set_currents_raw`]). Same rule as `load_stated`.
+    raw_current_stated: bool,
     /// Last torque state commanded, or `None` if nothing ever asked. `None` is the assertion that
     /// matters most: it is what "a restart did not move the robot" looks like.
     pub torque: Option<bool>,
@@ -279,6 +304,7 @@ impl FakeIo {
             track_targets: true,
             velocity_stated: false,
             load_stated: false,
+            raw_current_stated: false,
             torque: None,
             torque_writes: 0,
             reboots: Vec::new(),
@@ -325,6 +351,14 @@ impl FakeIo {
     pub fn set_currents_ma(&mut self, currents_ma: [f64; NUM_JOINTS]) {
         self.sensors.currents_ma = currents_ma;
         self.load_stated = true;
+    }
+
+    /// Present-current servo word per joint, native counts. Same rule as
+    /// [`Self::set_currents_ma`]: stating it is what makes the backend one that
+    /// [`RobotIo::measures_raw_current`] measures.
+    pub fn set_currents_raw(&mut self, currents_raw: [f64; NUM_JOINTS]) {
+        self.sensors.currents_raw = currents_raw;
+        self.raw_current_stated = true;
     }
 
     pub fn positions(&self) -> [f64; NUM_JOINTS] {
@@ -377,6 +411,10 @@ impl RobotIo for FakeIo {
 
     fn measures_load(&self) -> bool {
         self.load_stated
+    }
+
+    fn measures_raw_current(&self) -> bool {
+        self.raw_current_stated
     }
 
     fn imu_ready(&self) -> bool {

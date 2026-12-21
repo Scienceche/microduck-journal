@@ -593,6 +593,7 @@ pub(crate) mod tests {
                 targets: vec![0.0; NUM_JOINTS],
                 velocities: vec![0.1; NUM_JOINTS],
                 currents_ma: Vec::new(),
+                currents_raw: Vec::new(),
                 odom: Default::default(),
                 theremin: None,
                 chorale: None,
