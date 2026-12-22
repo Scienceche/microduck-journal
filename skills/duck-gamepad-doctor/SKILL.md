@@ -40,7 +40,7 @@ journalctl -k -b --no-pager | grep -c 'tx timeout'                             #
 journalctl -u padd -b -g "pad connected" -o cat --no-pager | tail -1            # pad connected — driving pad="Xbox 360 Controller"
 PADD_PID=$(systemctl show padd -p MainPID --value)
 ls -la /proc/$PADD_PID/fd | grep input
-for e in /sys/class/input/event*; do echo "$e: $(cat $e/name)"; done            # 节点号 → 设备名
+for e in /sys/class/input/event*; do echo "$e: $(cat $e/device/name)"; done     # 节点号 → 设备名（名字在 device/name 下）
 ```
 
 **正确**: padd 日志最后一行是 `driving pad="Xbox 360 Controller"`；它打开的节点名是 `Xbox 360 Controller (GameSir Nova 2 Lite)`。
