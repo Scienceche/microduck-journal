@@ -1,6 +1,6 @@
 ---
 name: duck-gamepad-doctor
-description: 鸭子手柄（GameSir T4n Lite / GameSir-Nova Lite）蓝牙配对、输入绑定、开机竞态、AIC8800 蓝牙卡死急救专家。当用户报告手柄连不上、配对失败、按了没反应、padd 不响应、蓝牙芯片卡死、HID 无数据时使用。含 2026-11-15 六小时实战全部经验，以及 2026-12-21/22 的芯片卡死归因与看门狗 v2。
+description: 鸭子手柄（GameSir T4n Lite / GameSir-Nova Lite）蓝牙配对、输入绑定、开机竞态、AIC8800 蓝牙卡死急救专家。当用户报告手柄连不上、配对失败、按了没反应、padd 不响应、蓝牙芯片卡死、HID 无数据时使用。含 2026-11-15 六小时实战全部经验，以及 2026-12-21/22 的芯片卡死归因与看门狗 v2、2026-12-25 的身体姿态闩锁（摇杆不走、按键正常，不用重启）。
 ---
 
 # 鸭子手柄急救专家
@@ -11,13 +11,14 @@ description: 鸭子手柄（GameSir T4n Lite / GameSir-Nova Lite）蓝牙配对�
 > 关键文档: `microduck-journal/docs/调试记录-2026-11-15-蓝牙手柄.md`、`…/调试记录-2026-12-21-手柄服务体检.md`、
 > `…/调试记录-2026-12-22-手柄链路加固.md`（第 0–3 步的证据、回退路径、实验结论）
 
-## 先分清三种“没反应”
+## 先分清四种“没反应”
 
 | 是哪一种 | 一条命令判出来 | 处置 |
 |---|---|---|
 | 手柄休眠（正常） | `bluetoothctl info 99:16:56:C3:54:4F \| grep Connected` → `Connected: no` | 闲置约 10 分钟自动休眠。短按 HOME 唤醒，自己回连（12-21 实测 34 秒） |
 | **芯片卡死**（服务级故障，最常见） | `timeout 5 hcitool -i hci0 cmd 0x04 0x0001 </dev/null \| grep -c "HCI Event"` → `0` | 见“芯片卡死”一节：**只能断电重启** |
 | padd 绑错节点（11-15 桥补丁后已根治，极少见） | `journalctl -u padd -b -g "pad connected" -o cat --no-pager \| tail -1` | 驱动的必须是 `"Xbox 360 Controller"`。**按名字判断，不按编号** |
+| **身体姿态闩锁卡住**（按键好使、只有摇杆不走；12-25 实证，官方 padd / robotd 自带的坑） | `journalctl -u padd -b -g "mode" -o cat --no-pager \| tail -2` → `mode=BodyPose` 后面跟 `mode=Head`（B 进身体姿态、Y 退出）；黑匣子里 `d.cmd` / `d.eff` 不为零而 `policy` 一直是 `stand` | **不用重启**：摇杆回中 → 按一下 B（进身体姿态）→ 再按一下 B（退出）。**退出身体姿态用 B，别用 Y** |
 
 **别信这些“活着”的假象**（12-21 芯片卡死时它们全都是正常的）：`systemctl is-active` 全 active、`hciconfig hci0` 的
 `UP RUNNING`（内核标志位）、`bluetoothctl show / info`（bluetoothd 的缓存）、中控台手柄卡
@@ -56,6 +57,20 @@ event6）；11-15 那天虚拟节点是 `event6`。旧文档写的“应看到 e
 systemctl restart padd
 ```
 
+### 1b. 摇杆不走、按键都好使（12-25 实证：身体姿态闩锁）
+
+**签名**: 推杆鸭子不走；技能 / 坐下起身 / Start 都正常；黑匣子里 `d.cmd`（`move.requested`）、`d.eff`（`move.applied`）不为零（0.2–0.3）而 `policy` 一直是 `stand`。
+padd 日志最后两条模式是 `mode=BodyPose` → `mode=Head`（按 B 进了身体姿态、又按 Y 退出）。
+
+**原因**: padd 只在“按 B 退出身体姿态”时给 robotd 发解除，按 Y 退出不发；robotd 里“身体姿态激活”没有超时，
+激活期间**强制速度指令归零 + 强制站立网络**（官方原版就这样，`robotd/src/control.rs` 的 `Sit::Up` 分支）。
+
+**处置（不用重启、不碰服务）**: 摇杆回中 → 按一下 B（进身体姿态；这一下摇杆别偏，偏了身体会跟着摆）→ 再按一下 B（退出）。
+**预防**: 退出身体姿态用 B，别用 Y。修法见 `…/调试记录-2026-12-25-摇杆没反应-身体姿态闩锁.md` §四（没做）。
+
+长相类似但不是它：padd 停在头部模式（最后一条 `mode=Head`）时左摇杆只动头、不走 —— 再按 Y 回驾驶模式，这时黑匣子 `d.cmd` 应为 0。
+11-16 那次“摇杆几乎无效”是桥的轴映射坏了（`d.cmd` 为 0 或极小），和这次（`d.cmd` 正常、被强制归零）用 `d.cmd` 一分就开。
+
 ### 2. 芯片卡死（手柄断开后再也连不上）
 
 **签名**: 手柄断开后几秒内，内核出现 `hci0: command 0x0c1a tx timeout` / `Opcode 0x0c1a failed: -110`
@@ -71,6 +86,11 @@ systemctl restart padd
    12-22 三次实测：之后原始 HCI 恢复应答、bluetoothd 重新看到适配器，**但栈是半好的**——btd 的 GATT 注册成功、
    也进了 serving，只有 BLE 广播注册被拒（btd 每 5 秒报 `BLE bring-up failed`，内核 `Opcode 0x2036 failed: -16`），
    一直持续到重启；手柄能否回连未验证。不行就断电重启。软试前先 `touch /run/bt-watchdog.paused`，免得看门狗同时动手。
+   **12-25 实测变体**：手柄闲置断开（00:37:54）→ 1 秒后 `0x0c1a` 超时 → 看门狗 21 秒认出 `wedge signature`、自动软试一次：
+   `aic-bluetooth.service` 停不下来（90 秒超时、SIGKILL `hciattach`），重挂后 `HCI Reset (0x1003) failed: -110`，**hci0 掉成 `DOWN`**
+   （原始 HCI 读报 `Invalid device: Network is down`、`bluetoothctl show` 报 `No default controller available`）。之后看门狗的告警文字变成
+   “not the wedge shape … no automatic action”（`[bt-noauto]`）—— **别被这句话带偏：一样是芯片卡死**，处置不变（断电重启）。
+   中控台 `/api/status` 此时仍显示 `pad: connected`（已知误报）。
 5. 历史上 rfkill 弹跳、重载 `hci_uart` / `aic8800_btlpm`、冷重启都没救回来的那晚（11-08）也有过——芯片卡死没有必成的软恢复。
 
 ### 3. 配对失败 → 交互式会话配对
