@@ -1,0 +1,196 @@
+[
+ {
+  "file": "mic_rec_232950",
+  "sec": 5.0,
+  "ch": "J9",
+  "snr_by_ch": {
+   "J2": 11.0,
+   "J9": 12.0
+  },
+  "noise_before": -41.7,
+  "noise_after": -69.3,
+  "noise_drop": 27.5,
+  "speech_before": -32.0,
+  "speech_change": -1.1,
+  "snr_before": 9.7,
+  "snr_after": 36.1,
+  "seg_db": 8.9,
+  "tones": [
+   2109.4
+  ],
+  "clicks": 2213,
+  "gain_db": 11.9,
+  "peak_before": -2.7,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_233003",
+  "sec": 11.2,
+  "ch": "J2",
+  "snr_by_ch": {
+   "J2": 21.8,
+   "J9": 14.3
+  },
+  "noise_before": -39.6,
+  "noise_after": -76.0,
+  "noise_drop": 36.4,
+  "speech_before": -19.8,
+  "speech_change": -0.8,
+  "snr_before": 19.8,
+  "snr_after": 55.4,
+  "seg_db": 8.1,
+  "tones": [
+   2109.4
+  ],
+  "clicks": 122803,
+  "gain_db": 7.3,
+  "peak_before": -6.2,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_010557",
+  "sec": 10.1,
+  "ch": "J9",
+  "snr_by_ch": {
+   "J2": 2.6,
+   "J9": 5.3
+  },
+  "noise_before": -49.5,
+  "noise_after": -79.8,
+  "noise_drop": 30.3,
+  "speech_before": -43.8,
+  "speech_change": -15.4,
+  "snr_before": 5.8,
+  "snr_after": 20.7,
+  "seg_db": -0.3,
+  "tones": [
+   2062.5
+  ],
+  "clicks": 257,
+  "gain_db": 24.0,
+  "peak_before": -28.9,
+  "peak_after": -15.7
+ },
+ {
+  "file": "mic_rec_012755",
+  "sec": 6.0,
+  "ch": "J2",
+  "snr_by_ch": {
+   "J2": 6.4,
+   "J9": 4.8
+  },
+  "noise_before": -37.2,
+  "noise_after": -76.8,
+  "noise_drop": 39.6,
+  "speech_before": -21.2,
+  "speech_change": -1.0,
+  "snr_before": 16.0,
+  "snr_after": 54.6,
+  "seg_db": 5.0,
+  "tones": [
+   3562.5,
+   4734.4
+  ],
+  "clicks": 93606,
+  "gain_db": 5.1,
+  "peak_before": -4.9,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_012721",
+  "sec": 7.6,
+  "ch": "J2",
+  "snr_by_ch": {
+   "J2": 6.2,
+   "J9": 4.9
+  },
+  "noise_before": -37.3,
+  "noise_after": -79.7,
+  "noise_drop": 42.4,
+  "speech_before": -28.0,
+  "speech_change": -3.6,
+  "snr_before": 9.3,
+  "snr_after": 48.1,
+  "seg_db": 3.2,
+  "tones": [
+   3609.4,
+   4828.1
+  ],
+  "clicks": 123765,
+  "gain_db": 9.9,
+  "peak_before": -6.9,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_021617",
+  "sec": 4.8,
+  "ch": "J9",
+  "snr_by_ch": {
+   "J2": 11.0,
+   "J9": 12.2
+  },
+  "noise_before": -46.1,
+  "noise_after": -94.0,
+  "noise_drop": 47.8,
+  "speech_before": -36.1,
+  "speech_change": -0.7,
+  "snr_before": 10.0,
+  "snr_after": 57.2,
+  "seg_db": 11.9,
+  "tones": [
+   2062.5
+  ],
+  "clicks": 1237,
+  "gain_db": 30.2,
+  "peak_before": -29.1,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_021648",
+  "sec": 16.5,
+  "ch": "J9",
+  "snr_by_ch": {
+   "J2": 14.7,
+   "J9": 15.8
+  },
+  "noise_before": -46.3,
+  "noise_after": -72.2,
+  "noise_drop": 26.0,
+  "speech_before": -34.3,
+  "speech_change": -1.4,
+  "snr_before": 12.0,
+  "snr_after": 36.5,
+  "seg_db": 7.4,
+  "tones": [
+   2062.5
+  ],
+  "clicks": 5132,
+  "gain_db": 26.5,
+  "peak_before": -8.4,
+  "peak_after": -1.0
+ },
+ {
+  "file": "mic_rec_021729",
+  "sec": 14.7,
+  "ch": "J9",
+  "snr_by_ch": {
+   "J2": 13.5,
+   "J9": 14.7
+  },
+  "noise_before": -46.4,
+  "noise_after": -79.6,
+  "noise_drop": 33.2,
+  "speech_before": -35.5,
+  "speech_change": -0.7,
+  "snr_before": 10.9,
+  "snr_after": 43.3,
+  "seg_db": 11.7,
+  "tones": [
+   2062.5
+  ],
+  "clicks": 3994,
+  "gain_db": 29.3,
+  "peak_before": -28.9,
+  "peak_after": -1.0
+ }
+]
