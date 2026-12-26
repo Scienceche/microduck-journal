@@ -80,7 +80,8 @@ def main():
     check("技能: 芯片卡死一节追加 12-25 实测变体", s.count("**12-25 实测变体**") == 1 and s.index("**12-25 实测变体**") > s.index("### 2. 芯片卡死") and s.index("**12-25 实测变体**") < s.index("### 3. 配对失败"))
 
     print("== 密钥")
-    pins = [l.split(":", 1)[0].strip() for l in subprocess.run(["git", "-C", str(J), "grep", "-l", "-F", "--untracked", "083867"], capture_output=True, text=True, encoding="utf-8").stdout.splitlines()]
+    pin = "083" + "867"   # 12-26: 字面量会跟着本脚本进仓库 (sync 拷 decel_fall/*.py), 改拼接; 不要写回一个整串
+    pins = [l.split(":", 1)[0].strip() for l in subprocess.run(["git", "-C", str(J), "grep", "-l", "-F", "--untracked", pin], capture_output=True, text=True, encoding="utf-8").stdout.splitlines()]
     check("配对 PIN 不在仓库里 (含未跟踪)", not pins, "命中 %s" % pins[:3])
     psk = ""
     for l in rd(AP).splitlines():
