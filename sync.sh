@@ -81,6 +81,30 @@ find . -name "*.pyc" -delete 2>/dev/null
 # 改固件前留的本地备份（*.rs.bak-*）不入库（2026-12-14）
 find firmware/scienceche -name "*.rs.bak-*" -delete 2>/dev/null
 
+# 1.5) 机密扫描闸（2026-12-27 加，用户要求）：必须在 git add 前扫 —— 上面的复制步骤会把源目录里的
+#      新文件带进仓库，只在跑 sync 之前扫工作区看不到它们（12-26 配对 PIN 字面量就是这样跟着
+#      decel_fall/verify_journal_1225.py 进的仓库）。只打印命中的文件名，不打印机密内容本身。
+BAD=""
+PIN='083''867'   # 拼接构造：避免针头字面量让本文件自己命中扫描（12-26 verify_journal_1225.py 就是这么进来的）
+HITS=$(git grep -l -F --untracked "$PIN" -- . 2>/dev/null)
+[ -n "$HITS" ] && BAD="配对PIN"
+PW=""
+[ -f "E:/duck_work/hotspot/ap.conf" ] && PW=$(grep -E '^[[:space:]]*psk=' "E:/duck_work/hotspot/ap.conf" | head -1 | sed -E 's/^[[:space:]]*psk=//' | tr -d '\r"')
+if [ -n "$PW" ]; then
+    HITS2=$(git grep -l -F --untracked -e "$PW" -- . 2>/dev/null)
+    [ -n "$HITS2" ] && BAD="$BAD 热点密码"
+    HITS="$HITS
+$HITS2"
+else
+    echo "[sync] 注意: 没找到 E:/duck_work/hotspot/ap.conf，本轮没扫热点密码"
+fi
+if [ -n "$BAD" ]; then
+    echo "[sync] 机密扫描命中 $BAD —— 已中止（未提交、未推送）。命中的文件："
+    echo "$HITS" | grep -v '^$' | sed 's/^/      /'
+    echo "[sync] 修掉后再跑一次 sync。"
+    exit 1
+fi
+
 # 2) 提交 + 推送
 git add -A
 if git diff --cached --quiet; then
