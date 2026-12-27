@@ -104,6 +104,10 @@ padd 日志最后两条模式是 `mode=BodyPose` → `mode=Head`（按 B 进了�
 
 **手动配对脚本**: 鸭子 `/opt/duck-calib/bt_pair_proper.py`
 
+**手机 App 的认证 PIN（btd，与手柄配对无关）**: 本机没跑 configd、也没有 `robotctl` —— 是自建 `configd-pin-stub.service`（`/opt/duck/ota/configd_pin_stub.py`）在 `/run/configd.sock` 上应答 btd 的 `system.pairingPin`，**每次请求现读 `/etc/robot/pairing-pin`**。
+换 PIN = 原子改写该文件（0600 root:root 保留），**立即生效、不用重启任何服务**；换完连 socket 问一次验证应答（新旧值都不打印）。
+已配对的手柄不受影响（配对走链路密钥，PIN 只有手机 App 认证用）。2026-12-27 实测，出处：12-25 录音记录 §10.5。
+
 ## 绝对禁止的操作
 
 | 操作 | 后果 |
